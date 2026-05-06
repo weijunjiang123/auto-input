@@ -19,7 +19,8 @@ let package = Package(
             dependencies: ["AutoInputCore"],
             linkerSettings: [
                 .linkedFramework("AppKit"),
-                .linkedFramework("Carbon")
+                .linkedFramework("Carbon"),
+                .linkedFramework("ServiceManagement")
             ]
         ),
         .executableTarget(

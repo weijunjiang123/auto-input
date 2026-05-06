@@ -7,6 +7,7 @@ import Foundation
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let configStore = ConfigStore()
     private let inputSourceManager = InputSourceManager()
+    private let loginItemManager = LoginItemManager()
 
     private var config = AutoInputConfig.empty
     private var inputSources: [InputSourceDescriptor] = []
@@ -31,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !config.hasOpenedSettings {
             config.hasOpenedSettings = true
             saveConfig()
-            openSettings(nil)
+            openRules(nil)
         }
     }
 
@@ -43,12 +44,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            openSettings(nil)
+            openRules(nil)
         }
         return true
     }
 
+    @objc private func openRules(_ sender: Any?) {
+        openWindow(page: .rules)
+    }
+
     @objc private func openSettings(_ sender: Any?) {
+        openWindow(page: .settings)
+    }
+
+    private func openWindow(page: SettingsWindowController.Page) {
         closeStatusPopovers()
         NSApp.setActivationPolicy(.regular)
         let controller = settingsWindowController ?? SettingsWindowController(
@@ -57,13 +66,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onChange: { [weak self] nextConfig in self?.updateConfig(nextConfig) },
             runningApplications: { [weak self] in self?.runningApplicationCandidates() ?? [] },
             onAddRunningApplication: { [weak self] application in self?.addRunningApplicationRule(application) },
-            onAddApplication: { [weak self] appURL in self?.addApplicationRule(at: appURL) }
+            onAddApplication: { [weak self] appURL in self?.addApplicationRule(at: appURL) },
+            onRefreshInputSources: { [weak self] in self?.refreshInputSources(showStatus: true) }
         )
         settingsWindowController = controller
         controller.onClose = { [weak self] in
             self?.settingsWindowDidClose()
         }
         controller.statusMessage = statusMessage
+        controller.show(page: page)
         controller.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -120,8 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "AutoInput")
-        statusItem.button?.image?.isTemplate = true
+        applyStatusItemIcon()
         statusItem.button?.target = self
         statusItem.button?.action = #selector(toggleStatusMenu(_:))
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -225,7 +235,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         StatusMenuPopoverView(
             model: StatusMenuModel(
                 isEnabled: config.isEnabled,
-                defaultInputSourceName: config.defaultInputSourceName ?? "不切换"
+                defaultInputSourceName: config.defaultInputSourceName ?? "不切换",
+                accentColor: config.accentColor
             ),
             onEnabledChange: { [weak self] enabled in
                 self?.setServiceEnabled(enabled)
@@ -238,7 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onOpenRules: { [weak self] in
                 self?.closeStatusPopovers()
-                self?.openSettings(nil)
+                self?.openRules(nil)
             },
             onOpenSettings: { [weak self] in
                 self?.closeStatusPopovers()
@@ -313,10 +324,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateConfig(_ nextConfig: AutoInputConfig) {
+        let previousConfig = config
+        if previousConfig.launchAtLogin != nextConfig.launchAtLogin {
+            do {
+                try loginItemManager.setEnabled(nextConfig.launchAtLogin)
+            } catch {
+                config = previousConfig
+                statusMessage = "开机自启动设置失败：\(error.localizedDescription)"
+                settingsWindowController?.statusMessage = statusMessage
+                settingsWindowController?.reload(config: config)
+                refreshStatusMenu()
+                return
+            }
+        }
+
         config = nextConfig
         applyAppearance()
+        applyStatusItemIcon()
         saveConfig()
         refreshStatusMenu()
+        settingsWindowController?.reload(config: config)
     }
 
     private func applyAppearance() {
@@ -329,6 +356,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.appearance = NSAppearance(named: .darkAqua)
         }
         settingsWindowController?.window?.appearance = NSApp.appearance
+    }
+
+    private func applyStatusItemIcon() {
+        guard let button = statusItem?.button else { return }
+        button.title = ""
+        button.image = nil
+
+        switch config.statusBarIcon {
+        case .keyboard:
+            button.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "AutoInput")
+            button.image?.isTemplate = true
+        case .sparkles:
+            button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "AutoInput")
+            button.image?.isTemplate = true
+        case .text:
+            button.title = "AI"
+            button.font = .systemFont(ofSize: 12, weight: .semibold)
+        }
     }
 
     private func addApplicationRule(at appURL: URL) {

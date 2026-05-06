@@ -36,6 +36,25 @@ public enum AppAppearanceMode: String, Codable, CaseIterable {
     case dark
 }
 
+public enum AppAccentColor: String, Codable, CaseIterable {
+    case system
+    case blue
+    case green
+    case orange
+    case pink
+}
+
+public enum AppInterfaceDensity: String, Codable, CaseIterable {
+    case comfortable
+    case compact
+}
+
+public enum AppStatusBarIcon: String, Codable, CaseIterable {
+    case keyboard
+    case sparkles
+    case text
+}
+
 public struct AutoInputConfig: Codable, Equatable {
     public var schemaVersion: Int
     public var defaultInputSourceID: String?
@@ -43,6 +62,10 @@ public struct AutoInputConfig: Codable, Equatable {
     public var isEnabled: Bool
     public var hasOpenedSettings: Bool
     public var appearanceMode: AppAppearanceMode
+    public var launchAtLogin: Bool
+    public var accentColor: AppAccentColor
+    public var interfaceDensity: AppInterfaceDensity
+    public var statusBarIcon: AppStatusBarIcon
     public var rules: [AppInputRule]
 
     public init(
@@ -52,6 +75,10 @@ public struct AutoInputConfig: Codable, Equatable {
         isEnabled: Bool,
         hasOpenedSettings: Bool,
         appearanceMode: AppAppearanceMode = .system,
+        launchAtLogin: Bool = false,
+        accentColor: AppAccentColor = .system,
+        interfaceDensity: AppInterfaceDensity = .comfortable,
+        statusBarIcon: AppStatusBarIcon = .keyboard,
         rules: [AppInputRule]
     ) {
         self.schemaVersion = schemaVersion
@@ -60,6 +87,10 @@ public struct AutoInputConfig: Codable, Equatable {
         self.isEnabled = isEnabled
         self.hasOpenedSettings = hasOpenedSettings
         self.appearanceMode = appearanceMode
+        self.launchAtLogin = launchAtLogin
+        self.accentColor = accentColor
+        self.interfaceDensity = interfaceDensity
+        self.statusBarIcon = statusBarIcon
         self.rules = rules
     }
 
@@ -70,6 +101,10 @@ public struct AutoInputConfig: Codable, Equatable {
         case isEnabled
         case hasOpenedSettings
         case appearanceMode
+        case launchAtLogin
+        case accentColor
+        case interfaceDensity
+        case statusBarIcon
         case rules
     }
 
@@ -81,6 +116,10 @@ public struct AutoInputConfig: Codable, Equatable {
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         hasOpenedSettings = try container.decodeIfPresent(Bool.self, forKey: .hasOpenedSettings) ?? false
         appearanceMode = try container.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode) ?? .system
+        launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        accentColor = try container.decodeIfPresent(AppAccentColor.self, forKey: .accentColor) ?? .system
+        interfaceDensity = try container.decodeIfPresent(AppInterfaceDensity.self, forKey: .interfaceDensity) ?? .comfortable
+        statusBarIcon = try container.decodeIfPresent(AppStatusBarIcon.self, forKey: .statusBarIcon) ?? .keyboard
         rules = try container.decodeIfPresent([AppInputRule].self, forKey: .rules) ?? []
     }
 
