@@ -40,6 +40,94 @@ final class BadgeView: NSView {
     }
 }
 
+final class AccentSwitchControl: NSControl {
+    enum SwitchSize {
+        case small
+        case regular
+
+        var size: NSSize {
+            switch self {
+            case .small:
+                return NSSize(width: 42, height: 24)
+            case .regular:
+                return NSSize(width: 44, height: 26)
+            }
+        }
+    }
+
+    var isOn: Bool = false {
+        didSet {
+            needsDisplay = true
+        }
+    }
+
+    var accentColor: NSColor = .controlAccentColor {
+        didSet {
+            needsDisplay = true
+        }
+    }
+
+    private let switchSize: SwitchSize
+
+    init(size: SwitchSize = .regular) {
+        self.switchSize = size
+        super.init(frame: NSRect(origin: .zero, size: size.size))
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        switchSize.size
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+
+        let trackRect = NSRect(origin: .zero, size: switchSize.size)
+            .insetBy(dx: 0, dy: max(0, (bounds.height - switchSize.size.height) / 2))
+        let radius = trackRect.height / 2
+        let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: radius, yRadius: radius)
+        let offColor = SettingsStyle.isDark
+            ? NSColor(red: 0.26, green: 0.27, blue: 0.30, alpha: 1)
+            : NSColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 1)
+        (isOn ? accentColor : offColor).setFill()
+        trackPath.fill()
+
+        let knobDiameter = trackRect.height - 4
+        let knobX = isOn
+            ? trackRect.maxX - knobDiameter - 2
+            : trackRect.minX + 2
+        let knobRect = NSRect(
+            x: knobX,
+            y: trackRect.minY + 2,
+            width: knobDiameter,
+            height: knobDiameter
+        )
+
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.shadowBlurRadius = 2
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.20)
+        shadow.set()
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: knobRect).fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isOn.toggle()
+        sendAction(action, to: target)
+    }
+}
+
 final class EmptyRulesView: NSView {
     private let isSearching: Bool
 

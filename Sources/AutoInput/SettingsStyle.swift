@@ -1,4 +1,5 @@
 import AppKit
+import AutoInputCore
 
 @MainActor
 enum SettingsStyle {
@@ -30,6 +31,11 @@ enum SettingsStyle {
             : NSColor.controlAccentColor.withAlphaComponent(0.12)
     }
 
+    static func rowSelected(for preference: AppAccentColor) -> NSColor {
+        accentColor(for: preference)
+            .withAlphaComponent(isDark ? 0.22 : 0.12)
+    }
+
     static var field: NSColor {
         isDark
             ? NSColor(red: 0.19, green: 0.20, blue: 0.22, alpha: 1)
@@ -41,6 +47,9 @@ enum SettingsStyle {
     }
 
     static let selectedStroke = NSColor.controlAccentColor.withAlphaComponent(0.70)
+    static func selectedStroke(for preference: AppAccentColor) -> NSColor {
+        accentColor(for: preference).withAlphaComponent(0.70)
+    }
     static var text: NSColor { NSColor.labelColor }
     static var secondaryText: NSColor { NSColor.secondaryLabelColor }
     static var tertiaryText: NSColor { NSColor.tertiaryLabelColor }
@@ -73,5 +82,20 @@ enum SettingsStyle {
 
     static var runningRowText: NSColor {
         isDark ? NSColor(white: 0.94, alpha: 1) : NSColor(white: 0.12, alpha: 1)
+    }
+
+    static func accentColor(for preference: AppAccentColor) -> NSColor {
+        switch preference {
+        case .system:
+            return .controlAccentColor
+        case .blue:
+            return .systemBlue
+        case .green:
+            return .systemGreen
+        case .orange:
+            return .systemOrange
+        case .pink:
+            return .systemPink
+        }
     }
 }

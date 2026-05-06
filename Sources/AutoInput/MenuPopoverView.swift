@@ -1,9 +1,11 @@
 import AppKit
+import AutoInputCore
 
 @MainActor
 struct StatusMenuModel {
     var isEnabled: Bool
     var defaultInputSourceName: String
+    var accentColor: AppAccentColor
 }
 
 @MainActor
@@ -38,7 +40,7 @@ final class StatusMenuPopoverView: NSView {
     private let onOpenRules: () -> Void
     private let onOpenSettings: () -> Void
     private let onQuit: () -> Void
-    private let enabledSwitch = NSSwitch()
+    private let enabledSwitch = AccentSwitchControl(size: .small)
 
     init(
         model: StatusMenuModel,
@@ -91,28 +93,33 @@ final class StatusMenuPopoverView: NSView {
         stack.addArrangedSubview(makeHeader())
         stack.addArrangedSubview(makeDefaultSourceRow())
         stack.addArrangedSubview(makeSeparator())
+        let accentColor = SettingsStyle.accentColor(for: model.accentColor)
         stack.addArrangedSubview(MenuActionRow(
             symbolName: "plus.circle",
-            symbolColor: .controlAccentColor,
+            symbolColor: accentColor,
             title: "添加当前应用",
+            accentColor: accentColor,
             action: onAddCurrentApplication
         ))
         stack.addArrangedSubview(MenuActionRow(
             symbolName: "arrow.clockwise.circle",
-            symbolColor: .controlAccentColor,
+            symbolColor: accentColor,
             title: "刷新输入法",
+            accentColor: accentColor,
             action: onRefreshInputSources
         ))
         stack.addArrangedSubview(MenuActionRow(
             symbolName: "list.bullet.rectangle",
-            symbolColor: .controlAccentColor,
+            symbolColor: accentColor,
             title: "规则管理",
+            accentColor: accentColor,
             action: onOpenRules
         ))
         stack.addArrangedSubview(MenuActionRow(
             symbolName: model.isEnabled ? "pause.circle" : "play.circle",
-            symbolColor: .controlAccentColor,
+            symbolColor: accentColor,
             title: model.isEnabled ? "暂停服务" : "启用服务",
+            accentColor: accentColor,
             action: { [weak self] in
                 guard let self else { return }
                 onEnabledChange(!model.isEnabled)
@@ -124,6 +131,7 @@ final class StatusMenuPopoverView: NSView {
             symbolColor: Style.secondaryText,
             title: "设置...",
             trailingText: "⌘,",
+            accentColor: accentColor,
             action: onOpenSettings
         ))
         stack.addArrangedSubview(MenuActionRow(
@@ -131,6 +139,7 @@ final class StatusMenuPopoverView: NSView {
             symbolColor: Style.secondaryText,
             title: "退出 AutoInput",
             trailingText: "⌘Q",
+            accentColor: accentColor,
             action: onQuit
         ))
     }
@@ -178,8 +187,8 @@ final class StatusMenuPopoverView: NSView {
         state.textColor = Style.secondaryText
         state.translatesAutoresizingMaskIntoConstraints = false
 
-        enabledSwitch.controlSize = .small
-        enabledSwitch.state = model.isEnabled ? .on : .off
+        enabledSwitch.isOn = model.isEnabled
+        enabledSwitch.accentColor = SettingsStyle.accentColor(for: model.accentColor)
         enabledSwitch.target = self
         enabledSwitch.action = #selector(enabledSwitchChanged)
         enabledSwitch.translatesAutoresizingMaskIntoConstraints = false
@@ -244,7 +253,7 @@ final class StatusMenuPopoverView: NSView {
     }
 
     @objc private func enabledSwitchChanged() {
-        onEnabledChange(enabledSwitch.state == .on)
+        onEnabledChange(enabledSwitch.isOn)
     }
 }
 
@@ -252,16 +261,16 @@ final class StatusMenuPopoverView: NSView {
 private final class MenuActionRow: NSControl {
     @MainActor
     private enum Style {
-        static var hover: NSColor {
+        static func hover(accentColor: NSColor) -> NSColor {
             NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor.controlAccentColor.withAlphaComponent(0.24)
-                : NSColor.controlAccentColor.withAlphaComponent(0.12)
+                ? accentColor.withAlphaComponent(0.24)
+                : accentColor.withAlphaComponent(0.12)
         }
 
-        static var pressed: NSColor {
+        static func pressed(accentColor: NSColor) -> NSColor {
             NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor.controlAccentColor.withAlphaComponent(0.32)
-                : NSColor.controlAccentColor.withAlphaComponent(0.18)
+                ? accentColor.withAlphaComponent(0.32)
+                : accentColor.withAlphaComponent(0.18)
         }
 
         static var text: NSColor {
@@ -274,6 +283,7 @@ private final class MenuActionRow: NSControl {
     }
 
     private let actionHandler: () -> Void
+    private let accentColor: NSColor
     private var trackingArea: NSTrackingArea?
 
     init(
@@ -281,9 +291,11 @@ private final class MenuActionRow: NSControl {
         symbolColor: NSColor,
         title: String,
         trailingText: String? = nil,
+        accentColor: NSColor,
         action: @escaping () -> Void
     ) {
         self.actionHandler = action
+        self.accentColor = accentColor
         super.init(frame: .zero)
         build(symbolName: symbolName, symbolColor: symbolColor, title: title, trailingText: trailingText)
     }
@@ -357,7 +369,7 @@ private final class MenuActionRow: NSControl {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        layer?.backgroundColor = Style.hover.cgColor
+        layer?.backgroundColor = Style.hover(accentColor: accentColor).cgColor
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -365,11 +377,11 @@ private final class MenuActionRow: NSControl {
     }
 
     override func mouseDown(with event: NSEvent) {
-        layer?.backgroundColor = Style.pressed.cgColor
+        layer?.backgroundColor = Style.pressed(accentColor: accentColor).cgColor
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { layer?.backgroundColor = Style.hover.cgColor }
+        defer { layer?.backgroundColor = Style.hover(accentColor: accentColor).cgColor }
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         actionHandler()
     }

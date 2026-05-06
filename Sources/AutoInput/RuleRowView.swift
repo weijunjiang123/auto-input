@@ -12,6 +12,8 @@ final class RuleRowView: NSView {
         rule: AppInputRule,
         inputSources: [InputSourceDescriptor],
         isSelected: Bool,
+        density: AppInterfaceDensity = .comfortable,
+        accentColor: AppAccentColor = .system,
         onSelect: @escaping () -> Void,
         onInputSourceChange: @escaping (InputSourceDescriptor) -> Void,
         onPunctuationChange: @escaping (Bool) -> Void
@@ -22,7 +24,7 @@ final class RuleRowView: NSView {
         self.onInputSourceChange = onInputSourceChange
         self.onPunctuationChange = onPunctuationChange
         super.init(frame: .zero)
-        build(isSelected: isSelected)
+        build(isSelected: isSelected, density: density, accentColor: accentColor)
     }
 
     required init?(coder: NSCoder) {
@@ -33,19 +35,22 @@ final class RuleRowView: NSView {
         onSelect()
     }
 
-    private func build(isSelected: Bool) {
+    private func build(isSelected: Bool, density: AppInterfaceDensity, accentColor: AppAccentColor) {
+        let accentColor = SettingsStyle.accentColor(for: accentColor)
         wantsLayer = true
         layer?.cornerRadius = 8
-        layer?.backgroundColor = (isSelected ? SettingsStyle.rowSelected : SettingsStyle.row).cgColor
+        layer?.backgroundColor = (
+            isSelected ? accentColor.withAlphaComponent(SettingsStyle.isDark ? 0.22 : 0.12) : SettingsStyle.row
+        ).cgColor
         let idleBorder = SettingsStyle.isDark ? NSColor(white: 1, alpha: 0.06) : NSColor(white: 0, alpha: 0.07)
-        layer?.borderColor = (isSelected ? NSColor.controlAccentColor.withAlphaComponent(0.45) : idleBorder).cgColor
+        layer?.borderColor = (isSelected ? accentColor.withAlphaComponent(0.45) : idleBorder).cgColor
         layer?.borderWidth = 1
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 38).isActive = true
+        heightAnchor.constraint(equalToConstant: density == .compact ? 34 : 40).isActive = true
 
         let accent = NSView()
         accent.wantsLayer = true
-        accent.layer?.backgroundColor = isSelected ? NSColor.controlAccentColor.cgColor : NSColor.clear.cgColor
+        accent.layer?.backgroundColor = isSelected ? accentColor.cgColor : NSColor.clear.cgColor
         accent.layer?.cornerRadius = 2
 
         let icon = NSImageView()
@@ -77,9 +82,9 @@ final class RuleRowView: NSView {
         popup.target = self
         popup.action = #selector(inputSourceChanged(_:))
 
-        let punctuation = NSSwitch()
-        punctuation.controlSize = .small
-        punctuation.state = rule.forceEnglishPunctuation ? .on : .off
+        let punctuation = AccentSwitchControl(size: .small)
+        punctuation.isOn = rule.forceEnglishPunctuation
+        punctuation.accentColor = accentColor
         punctuation.target = self
         punctuation.action = #selector(punctuationChanged(_:))
         punctuation.toolTip = "英文标点"
@@ -120,7 +125,7 @@ final class RuleRowView: NSView {
         onInputSourceChange(source)
     }
 
-    @objc private func punctuationChanged(_ sender: NSSwitch) {
-        onPunctuationChange(sender.state == .on)
+    @objc private func punctuationChanged(_ sender: AccentSwitchControl) {
+        onPunctuationChange(sender.isOn)
     }
 }

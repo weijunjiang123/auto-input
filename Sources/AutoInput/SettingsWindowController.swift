@@ -7,29 +7,38 @@ import UniformTypeIdentifiers
 final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate, NSWindowDelegate {
     private typealias Style = SettingsStyle
 
+    enum Page {
+        case rules
+        case settings
+    }
+
     private var inputSources: [InputSourceDescriptor]
     private let getConfig: () -> AutoInputConfig
     private let onChange: (AutoInputConfig) -> Void
     private let runningApplications: () -> [RunningApplicationCandidate]
     private let onAddRunningApplication: (RunningApplicationCandidate) -> Void
     private let onAddApplication: (URL) -> Void
+    private let onRefreshInputSources: () -> Void
 
     private enum Layout {
-        static let windowWidth: CGFloat = 430
-        static let windowHeight: CGFloat = 550
-        static let windowMinWidth: CGFloat = 430
+        static let windowWidth: CGFloat = 760
+        static let windowHeight: CGFloat = 610
+        static let windowMinWidth: CGFloat = 640
         static let windowMinHeight: CGFloat = 430
-        static let contentInset: CGFloat = 22
-        static let contentMaxWidth: CGFloat = 430
+        static let contentInset: CGFloat = 32
     }
 
     private let rootStack = NSStackView()
     private let defaultPopup = NSPopUpButton()
-    private let enabledSwitch = NSSwitch()
+    private let enabledSwitch = AccentSwitchControl()
     private let enabledBadge = BadgeView()
     private let rowsStack = NSStackView()
     private let searchField = NSSearchField()
     private let appearancePopup = NSPopUpButton()
+    private let accentPopup = NSPopUpButton()
+    private let densityPopup = NSPopUpButton()
+    private let statusIconPopup = NSPopUpButton()
+    private let launchAtLoginSwitch = AccentSwitchControl()
     private let countLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private var removeButton: NSButton!
@@ -39,6 +48,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     private var selectedBundleID: String?
     private var config: AutoInputConfig
     private var searchQuery = ""
+    private var page: Page = .rules
     var onClose: (() -> Void)?
 
     private var visibleRules: [AppInputRule] {
@@ -57,7 +67,8 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         onChange: @escaping (AutoInputConfig) -> Void,
         runningApplications: @escaping () -> [RunningApplicationCandidate],
         onAddRunningApplication: @escaping (RunningApplicationCandidate) -> Void,
-        onAddApplication: @escaping (URL) -> Void
+        onAddApplication: @escaping (URL) -> Void,
+        onRefreshInputSources: @escaping () -> Void
     ) {
         self.inputSources = inputSources
         self.getConfig = getConfig
@@ -65,6 +76,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         self.runningApplications = runningApplications
         self.onAddRunningApplication = onAddRunningApplication
         self.onAddApplication = onAddApplication
+        self.onRefreshInputSources = onRefreshInputSources
         self.config = getConfig()
 
         let window = NSWindow(
@@ -102,6 +114,17 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         onClose?()
     }
 
+    func show(page: Page) {
+        guard self.page != page else {
+            reload(config: getConfig())
+            return
+        }
+
+        self.page = page
+        rebuildUIForAppearanceChange()
+        reload(config: getConfig())
+    }
+
     func reload(config: AutoInputConfig) {
         self.config = config
 
@@ -112,13 +135,21 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
             selectedBundleID = visibleRules.first?.bundleID
         }
 
-        enabledSwitch.state = config.isEnabled ? .on : .off
+        enabledSwitch.isOn = config.isEnabled
+        enabledSwitch.accentColor = Style.accentColor(for: config.accentColor)
         enabledBadge.setEnabled(config.isEnabled)
+        launchAtLoginSwitch.isOn = config.launchAtLogin
+        launchAtLoginSwitch.accentColor = Style.accentColor(for: config.accentColor)
         removeButton?.isEnabled = selectedBundleID != nil
         reloadAppearancePopup()
+        reloadAccentPopup()
+        reloadDensityPopup()
+        reloadStatusIconPopup()
         reloadDefaultPopup()
-        rebuildRows()
-        updateCount()
+        if page == .rules {
+            rebuildRows()
+            updateCount()
+        }
         updateStatus()
         applyTheme()
     }
@@ -155,23 +186,21 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         rootStack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(rootStack)
 
-        let horizontalInset = Layout.contentInset * 2
-        let fillWidth = rootStack.widthAnchor.constraint(equalTo: contentView.widthAnchor, constant: -horizontalInset)
-        fillWidth.priority = .defaultHigh
-
         NSLayoutConstraint.activate([
-            rootStack.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             rootStack.topAnchor.constraint(equalTo: contentView.topAnchor),
             rootStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            rootStack.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: Layout.contentInset),
-            rootStack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -Layout.contentInset),
-            rootStack.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.contentMaxWidth),
-            fillWidth
+            rootStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Layout.contentInset),
+            rootStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -Layout.contentInset)
         ])
 
-        addRootArrangedSubview(makeHeader())
-        addRootArrangedSubview(makeDefaultCard())
-        addRootArrangedSubview(makeRulesCard())
+        switch page {
+        case .rules:
+            addRootArrangedSubview(makeRulesHeader())
+            addRootArrangedSubview(makeRulesCard())
+        case .settings:
+            addRootArrangedSubview(makeSettingsHeader())
+            addRootArrangedSubview(makeSettingsPage())
+        }
         addRootArrangedSubview(makeStatusBar())
     }
 
@@ -194,29 +223,34 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         buildUI()
     }
 
-    private func makeHeader() -> NSView {
+    private func makeRulesHeader() -> NSView {
         let header = NSView()
         header.translatesAutoresizingMaskIntoConstraints = false
-        header.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        header.heightAnchor.constraint(equalToConstant: 54).isActive = true
 
-        let title = NSTextField(labelWithString: "按应用切换")
-        title.font = .systemFont(ofSize: 19, weight: .semibold)
+        let title = NSTextField(labelWithString: "规则管理")
+        title.font = .systemFont(ofSize: 21, weight: .semibold)
         title.textColor = Style.text
 
-        let titleStack = NSStackView(views: [title])
-        titleStack.orientation = .horizontal
-        titleStack.spacing = 8
+        let subtitle = NSTextField(labelWithString: "按应用自动切换输入法")
+        subtitle.font = .systemFont(ofSize: 12, weight: .regular)
+        subtitle.textColor = Style.secondaryText
+
+        let titleStack = NSStackView(views: [title, subtitle])
+        titleStack.orientation = .vertical
+        titleStack.spacing = 3
+        titleStack.alignment = .leading
         titleStack.translatesAutoresizingMaskIntoConstraints = false
 
-        enabledSwitch.target = self
-        enabledSwitch.action = #selector(enabledChanged)
+        let settingsButton = NSButton(title: "", target: self, action: #selector(showSettingsPage))
+        settingsButton.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "设置")
+        settingsButton.imagePosition = .imageOnly
+        settingsButton.bezelStyle = .rounded
+        settingsButton.controlSize = .large
+        settingsButton.contentTintColor = Style.accentColor(for: config.accentColor)
+        settingsButton.toolTip = "设置"
 
-        appearancePopup.target = self
-        appearancePopup.action = #selector(appearanceChanged)
-        appearancePopup.controlSize = .large
-        appearancePopup.toolTip = "外观"
-
-        let switchStack = NSStackView(views: [appearancePopup, enabledBadge, enabledSwitch])
+        let switchStack = NSStackView(views: [enabledBadge, settingsButton])
         switchStack.orientation = .horizontal
         switchStack.alignment = .centerY
         switchStack.spacing = 8
@@ -231,50 +265,273 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
             titleStack.trailingAnchor.constraint(lessThanOrEqualTo: switchStack.leadingAnchor, constant: -18),
 
             switchStack.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            switchStack.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            appearancePopup.widthAnchor.constraint(equalToConstant: 104)
+            switchStack.centerYAnchor.constraint(equalTo: header.centerYAnchor)
         ])
 
         return header
     }
 
-    private func makeDefaultCard() -> NSView {
-        let card = makeCard()
-        card.heightAnchor.constraint(equalToConstant: 50).isActive = true
+    private func makeSettingsHeader() -> NSView {
+        let header = NSView()
+        header.translatesAutoresizingMaskIntoConstraints = false
+        header.heightAnchor.constraint(equalToConstant: 54).isActive = true
 
-        let title = NSTextField(labelWithString: "默认输入法")
-        title.font = .systemFont(ofSize: 13, weight: .medium)
+        let backButton = NSButton(title: "返回", target: self, action: #selector(showRulesPage))
+        backButton.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "返回")
+        backButton.imagePosition = .imageLeft
+        backButton.bezelStyle = .rounded
+        backButton.controlSize = .large
+        backButton.contentTintColor = Style.accentColor(for: config.accentColor)
+        backButton.translatesAutoresizingMaskIntoConstraints = false
+
+        let title = NSTextField(labelWithString: "设置")
+        title.font = .systemFont(ofSize: 21, weight: .semibold)
         title.textColor = Style.text
 
-        let hint = NSTextField(labelWithString: "未匹配时使用")
-        hint.font = .systemFont(ofSize: 12, weight: .regular)
-        hint.textColor = Style.secondaryText
+        let subtitle = NSTextField(labelWithString: "外观、启动和全局行为")
+        subtitle.font = .systemFont(ofSize: 12, weight: .regular)
+        subtitle.textColor = Style.secondaryText
 
-        let textStack = NSStackView(views: [title, hint])
-        textStack.orientation = .horizontal
-        textStack.alignment = .firstBaseline
-        textStack.spacing = 10
-        textStack.translatesAutoresizingMaskIntoConstraints = false
+        let titleStack = NSStackView(views: [title, subtitle])
+        titleStack.orientation = .vertical
+        titleStack.spacing = 3
+        titleStack.alignment = .leading
+        titleStack.translatesAutoresizingMaskIntoConstraints = false
 
+        header.addSubview(backButton)
+        header.addSubview(titleStack)
+
+        NSLayoutConstraint.activate([
+            backButton.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            backButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            backButton.widthAnchor.constraint(equalToConstant: 82),
+
+            titleStack.leadingAnchor.constraint(equalTo: backButton.trailingAnchor, constant: 12),
+            titleStack.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            titleStack.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor)
+        ])
+
+        return header
+    }
+
+    private func makeSettingsPage() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .width
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: container.topAnchor),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor)
+        ])
+
+        addSettingsPageGroup(makeAppearanceGroup(), to: stack)
+        addSettingsPageGroup(makeGeneralGroup(), to: stack)
+        addSettingsPageGroup(makeInputGroup(), to: stack)
+
+        return container
+    }
+
+    private func addSettingsPageGroup(_ group: NSView, to stack: NSStackView) {
+        stack.addArrangedSubview(group)
+        group.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    private func makeAppearanceGroup() -> NSView {
+        configureAppearancePopup()
+        configureAccentPopup()
+        configureDensityPopup()
+        configureStatusIconPopup()
+
+        return makeSettingsGroup(
+            title: "外观",
+            rows: [
+                makeSettingRow(
+                    symbolName: "circle.lefthalf.filled",
+                    title: "显示模式",
+                    subtitle: "跟随系统、浅色或深色",
+                    control: appearancePopup
+                ),
+                makeSettingRow(
+                    symbolName: "paintpalette",
+                    title: "强调色",
+                    subtitle: "用于按钮、选中状态和设置图标",
+                    control: accentPopup
+                ),
+                makeSettingRow(
+                    symbolName: "rectangle.compress.vertical",
+                    title: "界面密度",
+                    subtitle: "舒适或紧凑的规则行间距",
+                    control: densityPopup
+                ),
+                makeSettingRow(
+                    symbolName: "menubar.rectangle",
+                    title: "状态栏图标",
+                    subtitle: "键盘、闪光或文字样式",
+                    control: statusIconPopup
+                )
+            ]
+        )
+    }
+
+    private func makeGeneralGroup() -> NSView {
+        enabledSwitch.target = self
+        enabledSwitch.action = #selector(enabledChanged)
+
+        launchAtLoginSwitch.target = self
+        launchAtLoginSwitch.action = #selector(launchAtLoginChanged)
+
+        return makeSettingsGroup(
+            title: "通用",
+            rows: [
+                makeSettingRow(
+                    symbolName: "power",
+                    title: "启用 AutoInput",
+                    subtitle: "暂停后不再自动切换输入法",
+                    control: enabledSwitch
+                ),
+                makeSettingRow(
+                    symbolName: "arrow.up.forward.app",
+                    title: "开机自启动",
+                    subtitle: "同步 macOS 登录项",
+                    control: launchAtLoginSwitch
+                )
+            ]
+        )
+    }
+
+    private func makeInputGroup() -> NSView {
         defaultPopup.target = self
         defaultPopup.action = #selector(defaultSourceChanged)
         defaultPopup.controlSize = .large
         defaultPopup.translatesAutoresizingMaskIntoConstraints = false
 
-        card.addSubview(textStack)
-        card.addSubview(defaultPopup)
+        let refreshButton = NSButton(title: "刷新", target: self, action: #selector(refreshInputSourcesClicked))
+        refreshButton.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "刷新")
+        refreshButton.imagePosition = .imageLeft
+        refreshButton.bezelStyle = .rounded
+        refreshButton.controlSize = .large
+        refreshButton.contentTintColor = Style.accentColor(for: config.accentColor)
+
+        return makeSettingsGroup(
+            title: "输入法",
+            rows: [
+                makeSettingRow(
+                    symbolName: "keyboard",
+                    title: "默认输入法",
+                    subtitle: "未匹配应用时使用",
+                    control: defaultPopup
+                ),
+                makeSettingRow(
+                    symbolName: "arrow.clockwise.circle",
+                    title: "刷新输入法列表",
+                    subtitle: "系统输入法变化后手动同步",
+                    control: refreshButton
+                )
+            ]
+        )
+    }
+
+    private func makeSettingsGroup(title: String, rows: [NSView]) -> NSView {
+        let card = makeCard()
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        titleLabel.textColor = Style.secondaryText
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleContainer = NSView()
+        titleContainer.translatesAutoresizingMaskIntoConstraints = false
+        titleContainer.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        titleContainer.addSubview(titleLabel)
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: titleContainer.leadingAnchor, constant: 14),
+            titleLabel.centerYAnchor.constraint(equalTo: titleContainer.centerYAnchor, constant: 2)
+        ])
+
+        addSettingsGroupRow(titleContainer, to: stack)
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                addSettingsGroupRow(makeSeparator(), to: stack)
+            }
+            addSettingsGroupRow(row, to: stack)
+        }
 
         NSLayoutConstraint.activate([
-            textStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            textStack.centerYAnchor.constraint(equalTo: card.centerYAnchor),
-            textStack.trailingAnchor.constraint(lessThanOrEqualTo: defaultPopup.leadingAnchor, constant: -16),
-
-            defaultPopup.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-            defaultPopup.centerYAnchor.constraint(equalTo: card.centerYAnchor),
-            defaultPopup.widthAnchor.constraint(equalToConstant: 205)
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: card.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor)
         ])
 
         return card
+    }
+
+    private func addSettingsGroupRow(_ row: NSView, to stack: NSStackView) {
+        stack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    private func makeSettingRow(symbolName: String, title: String, subtitle: String, control: NSView) -> NSView {
+        let row = NSView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 58).isActive = true
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        icon.contentTintColor = Style.accentColor(for: config.accentColor)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        titleLabel.textColor = Style.text
+
+        let subtitleLabel = NSTextField(labelWithString: subtitle)
+        subtitleLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        subtitleLabel.textColor = Style.secondaryText
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+
+        let textStack = NSStackView(views: [titleLabel, subtitleLabel])
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 3
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+
+        control.translatesAutoresizingMaskIntoConstraints = false
+
+        row.addSubview(icon)
+        row.addSubview(textStack)
+        row.addSubview(control)
+
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
+            icon.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 24),
+            icon.heightAnchor.constraint(equalToConstant: 24),
+
+            textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            textStack.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -14),
+
+            control.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
+            control.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+        ])
+
+        return row
     }
 
     private func makeRulesCard() -> NSView {
@@ -329,7 +586,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         addButton.imagePosition = .imageOnly
         addButton.bezelStyle = .rounded
         addButton.controlSize = .large
-        addButton.contentTintColor = NSColor.controlAccentColor
+        addButton.contentTintColor = Style.accentColor(for: config.accentColor)
         addButton.toolTip = "从正在运行的应用或应用文件添加输入法规则"
 
         removeButton = NSButton(title: "", target: self, action: #selector(removeSelectedRule))
@@ -337,6 +594,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         removeButton.imagePosition = .imageOnly
         removeButton.bezelStyle = .rounded
         removeButton.controlSize = .large
+        removeButton.contentTintColor = Style.accentColor(for: config.accentColor)
         removeButton.toolTip = "移除当前选中的应用规则"
 
         let toolbarViews: [NSView] = [titleStack, searchField, addButton, removeButton]
@@ -432,6 +690,8 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
                 rule: rule,
                 inputSources: inputSources,
                 isSelected: selectedBundleID == rule.bundleID,
+                density: config.interfaceDensity,
+                accentColor: config.accentColor,
                 onSelect: { [weak self] in
                     self?.selectedBundleID = rule.bundleID
                     self?.reload(config: self?.config ?? .empty)
@@ -465,6 +725,14 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         }
     }
 
+    private func configureAppearancePopup() {
+        appearancePopup.target = self
+        appearancePopup.action = #selector(appearanceChanged)
+        appearancePopup.controlSize = .large
+        appearancePopup.toolTip = "显示模式"
+        appearancePopup.translatesAutoresizingMaskIntoConstraints = false
+    }
+
     private func reloadAppearancePopup() {
         appearancePopup.removeAllItems()
 
@@ -483,6 +751,94 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
             $0.representedObject as? String == config.appearanceMode.rawValue
         }) {
             appearancePopup.selectItem(at: index)
+        }
+    }
+
+    private func configureAccentPopup() {
+        accentPopup.target = self
+        accentPopup.action = #selector(accentChanged)
+        accentPopup.controlSize = .large
+        accentPopup.toolTip = "强调色"
+        accentPopup.translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    private func reloadAccentPopup() {
+        accentPopup.removeAllItems()
+
+        let items: [(String, AppAccentColor)] = [
+            ("跟随系统", .system),
+            ("蓝色", .blue),
+            ("绿色", .green),
+            ("橙色", .orange),
+            ("粉色", .pink)
+        ]
+
+        for (title, color) in items {
+            accentPopup.addItem(withTitle: title)
+            accentPopup.lastItem?.representedObject = color.rawValue
+        }
+
+        if let index = accentPopup.itemArray.firstIndex(where: {
+            $0.representedObject as? String == config.accentColor.rawValue
+        }) {
+            accentPopup.selectItem(at: index)
+        }
+    }
+
+    private func configureDensityPopup() {
+        densityPopup.target = self
+        densityPopup.action = #selector(densityChanged)
+        densityPopup.controlSize = .large
+        densityPopup.toolTip = "界面密度"
+        densityPopup.translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    private func reloadDensityPopup() {
+        densityPopup.removeAllItems()
+
+        let items: [(String, AppInterfaceDensity)] = [
+            ("舒适", .comfortable),
+            ("紧凑", .compact)
+        ]
+
+        for (title, density) in items {
+            densityPopup.addItem(withTitle: title)
+            densityPopup.lastItem?.representedObject = density.rawValue
+        }
+
+        if let index = densityPopup.itemArray.firstIndex(where: {
+            $0.representedObject as? String == config.interfaceDensity.rawValue
+        }) {
+            densityPopup.selectItem(at: index)
+        }
+    }
+
+    private func configureStatusIconPopup() {
+        statusIconPopup.target = self
+        statusIconPopup.action = #selector(statusIconChanged)
+        statusIconPopup.controlSize = .large
+        statusIconPopup.toolTip = "状态栏图标"
+        statusIconPopup.translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    private func reloadStatusIconPopup() {
+        statusIconPopup.removeAllItems()
+
+        let items: [(String, AppStatusBarIcon)] = [
+            ("键盘", .keyboard),
+            ("闪光", .sparkles),
+            ("文字", .text)
+        ]
+
+        for (title, icon) in items {
+            statusIconPopup.addItem(withTitle: title)
+            statusIconPopup.lastItem?.representedObject = icon.rawValue
+        }
+
+        if let index = statusIconPopup.itemArray.firstIndex(where: {
+            $0.representedObject as? String == config.statusBarIcon.rawValue
+        }) {
+            statusIconPopup.selectItem(at: index)
         }
     }
 
@@ -511,9 +867,14 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     }
 
     @objc private func enabledChanged() {
-        config.isEnabled = enabledSwitch.state == .on
+        config.isEnabled = enabledSwitch.isOn
         onChange(config)
         reload(config: config)
+    }
+
+    @objc private func launchAtLoginChanged() {
+        config.launchAtLogin = launchAtLoginSwitch.isOn
+        onChange(config)
     }
 
     @objc private func appearanceChanged() {
@@ -525,6 +886,49 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         onChange(config)
         rebuildUIForAppearanceChange()
         reload(config: config)
+    }
+
+    @objc private func accentChanged() {
+        guard let rawValue = accentPopup.selectedItem?.representedObject as? String,
+              let color = AppAccentColor(rawValue: rawValue) else {
+            return
+        }
+        config.accentColor = color
+        onChange(config)
+        rebuildUIForAppearanceChange()
+        reload(config: config)
+    }
+
+    @objc private func densityChanged() {
+        guard let rawValue = densityPopup.selectedItem?.representedObject as? String,
+              let density = AppInterfaceDensity(rawValue: rawValue) else {
+            return
+        }
+        config.interfaceDensity = density
+        onChange(config)
+        reload(config: config)
+    }
+
+    @objc private func statusIconChanged() {
+        guard let rawValue = statusIconPopup.selectedItem?.representedObject as? String,
+              let icon = AppStatusBarIcon(rawValue: rawValue) else {
+            return
+        }
+        config.statusBarIcon = icon
+        onChange(config)
+        reload(config: config)
+    }
+
+    @objc private func showSettingsPage() {
+        show(page: .settings)
+    }
+
+    @objc private func showRulesPage() {
+        show(page: .rules)
+    }
+
+    @objc private func refreshInputSourcesClicked() {
+        onRefreshInputSources()
     }
 
     @objc private func systemAppearanceChanged() {

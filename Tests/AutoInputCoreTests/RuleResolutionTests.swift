@@ -217,6 +217,51 @@ func testConfigStoreRoundTripsAppearanceMode() throws {
     expectEqual(loaded, config, "config should round trip with appearance mode")
 }
 
+func testLegacyConfigDefaultsNewPreferences() throws {
+    let json = """
+    {
+      "schemaVersion": 1,
+      "defaultInputSourceID": null,
+      "defaultInputSourceName": null,
+      "isEnabled": true,
+      "hasOpenedSettings": true,
+      "appearanceMode": "system",
+      "rules": []
+    }
+    """
+
+    let data = Data(json.utf8)
+    let config = try JSONDecoder().decode(AutoInputConfig.self, from: data)
+
+    expectEqual(config.launchAtLogin, false, "missing launch at login should default off")
+    expectEqual(config.accentColor, .system, "missing accent color should default to system")
+    expectEqual(config.interfaceDensity, .comfortable, "missing density should default comfortable")
+    expectEqual(config.statusBarIcon, .keyboard, "missing status icon should default keyboard")
+}
+
+func testConfigStoreRoundTripsNewPreferences() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let store = ConfigStore(configDirectory: directory)
+    let config = AutoInputConfig(
+        defaultInputSourceID: nil,
+        defaultInputSourceName: nil,
+        isEnabled: true,
+        hasOpenedSettings: true,
+        appearanceMode: .dark,
+        launchAtLogin: true,
+        accentColor: .blue,
+        interfaceDensity: .compact,
+        statusBarIcon: .sparkles,
+        rules: []
+    )
+
+    try store.save(config)
+    let loaded = try store.load()
+
+    expectEqual(loaded, config, "new preferences should round trip through JSON")
+}
+
 func testUpsertingRuleReplacesExistingBundleRule() {
     var config = AutoInputConfig(
         defaultInputSourceID: nil,
@@ -402,6 +447,8 @@ testDefaultTargetDoesNotForceEnglishPunctuation()
 try testInvalidConfigCanBeBackedUpBeforeDefaultsAreSaved()
 try testLegacyConfigDefaultsToSystemAppearance()
 try testConfigStoreRoundTripsAppearanceMode()
+try testLegacyConfigDefaultsNewPreferences()
+try testConfigStoreRoundTripsNewPreferences()
 testUpsertingRuleReplacesExistingBundleRule()
 testRuleSearchMatchesNameBundleIDAndEmptyQuery()
 testRunningApplicationCandidatesFilterSelfAndMissingBundleIDs()
