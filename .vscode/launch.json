@@ -1,0 +1,44 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:auto-input}",
+            "name": "Debug AutoInput",
+            "target": "AutoInput",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug AutoInput"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:auto-input}",
+            "name": "Release AutoInput",
+            "target": "AutoInput",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release AutoInput"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:auto-input}",
+            "name": "Debug AutoInputCoreTests",
+            "target": "AutoInputCoreTests",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug AutoInputCoreTests"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:auto-input}",
+            "name": "Release AutoInputCoreTests",
+            "target": "AutoInputCoreTests",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release AutoInputCoreTests"
+        }
+    ]
+}
