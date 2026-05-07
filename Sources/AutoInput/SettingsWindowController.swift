@@ -19,6 +19,10 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     private let onAddRunningApplication: (RunningApplicationCandidate) -> Void
     private let onAddApplication: (URL) -> Void
     private let onRefreshInputSources: () -> Void
+    private let getUpdateSettings: () -> UpdateSettingsState
+    private let onAutomaticUpdateCheckChange: (Bool) -> Void
+    private let onAutomaticUpdateDownloadChange: (Bool) -> Void
+    private let onCheckForUpdates: () -> Void
 
     private enum Layout {
         static let windowWidth: CGFloat = 760
@@ -39,9 +43,13 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     private let densityPopup = NSPopUpButton()
     private let statusIconPopup = NSPopUpButton()
     private let launchAtLoginSwitch = AccentSwitchControl()
+    private let automaticUpdateCheckSwitch = AccentSwitchControl()
+    private let automaticUpdateDownloadSwitch = AccentSwitchControl()
+    private let currentVersionLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private var removeButton: NSButton!
+    private var checkForUpdatesButton: NSButton?
     private var addApplicationPopover: NSPopover?
     private var styledCards: [NSView] = []
 
@@ -68,7 +76,11 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         runningApplications: @escaping () -> [RunningApplicationCandidate],
         onAddRunningApplication: @escaping (RunningApplicationCandidate) -> Void,
         onAddApplication: @escaping (URL) -> Void,
-        onRefreshInputSources: @escaping () -> Void
+        onRefreshInputSources: @escaping () -> Void,
+        getUpdateSettings: @escaping () -> UpdateSettingsState,
+        onAutomaticUpdateCheckChange: @escaping (Bool) -> Void,
+        onAutomaticUpdateDownloadChange: @escaping (Bool) -> Void,
+        onCheckForUpdates: @escaping () -> Void
     ) {
         self.inputSources = inputSources
         self.getConfig = getConfig
@@ -77,6 +89,10 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         self.onAddRunningApplication = onAddRunningApplication
         self.onAddApplication = onAddApplication
         self.onRefreshInputSources = onRefreshInputSources
+        self.getUpdateSettings = getUpdateSettings
+        self.onAutomaticUpdateCheckChange = onAutomaticUpdateCheckChange
+        self.onAutomaticUpdateDownloadChange = onAutomaticUpdateDownloadChange
+        self.onCheckForUpdates = onCheckForUpdates
         self.config = getConfig()
 
         let window = NSWindow(
@@ -140,12 +156,15 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         enabledBadge.setEnabled(config.isEnabled)
         launchAtLoginSwitch.isOn = config.launchAtLogin
         launchAtLoginSwitch.accentColor = Style.accentColor(for: config.accentColor)
+        automaticUpdateCheckSwitch.accentColor = Style.accentColor(for: config.accentColor)
+        automaticUpdateDownloadSwitch.accentColor = Style.accentColor(for: config.accentColor)
         removeButton?.isEnabled = selectedBundleID != nil
         reloadAppearancePopup()
         reloadAccentPopup()
         reloadDensityPopup()
         reloadStatusIconPopup()
         reloadDefaultPopup()
+        reloadUpdateControls()
         if page == .rules {
             rebuildRows()
             updateCount()
@@ -315,28 +334,38 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     }
 
     private func makeSettingsPage() -> NSView {
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
+
+        let document = FlippedDocumentView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = document
 
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .width
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(stack)
+        document.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: container.topAnchor),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor)
+            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: document.topAnchor),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor),
+            stack.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor)
         ])
 
         addSettingsPageGroup(makeAppearanceGroup(), to: stack)
         addSettingsPageGroup(makeGeneralGroup(), to: stack)
         addSettingsPageGroup(makeInputGroup(), to: stack)
+        addSettingsPageGroup(makeUpdateGroup(), to: stack)
 
-        return container
+        return scrollView
     }
 
     private func addSettingsPageGroup(_ group: NSView, to stack: NSStackView) {
@@ -434,6 +463,61 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
                     title: "刷新输入法列表",
                     subtitle: "系统输入法变化后手动同步",
                     control: refreshButton
+                )
+            ]
+        )
+    }
+
+    private func makeUpdateGroup() -> NSView {
+        currentVersionLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        currentVersionLabel.textColor = Style.text
+        currentVersionLabel.alignment = .right
+        currentVersionLabel.lineBreakMode = .byTruncatingTail
+        currentVersionLabel.translatesAutoresizingMaskIntoConstraints = false
+        currentVersionLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
+
+        automaticUpdateCheckSwitch.target = self
+        automaticUpdateCheckSwitch.action = #selector(automaticUpdateCheckChanged)
+
+        automaticUpdateDownloadSwitch.target = self
+        automaticUpdateDownloadSwitch.action = #selector(automaticUpdateDownloadChanged)
+
+        let checkButton = NSButton(title: "检查更新", target: self, action: #selector(checkForUpdatesClicked))
+        checkButton.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: "检查更新")
+        checkButton.imagePosition = .imageLeft
+        checkButton.bezelStyle = .rounded
+        checkButton.controlSize = .large
+        checkButton.contentTintColor = Style.accentColor(for: config.accentColor)
+        checkButton.toolTip = "通过 Sparkle 检查 GitHub Release"
+        checkButton.translatesAutoresizingMaskIntoConstraints = false
+        checkForUpdatesButton = checkButton
+
+        return makeSettingsGroup(
+            title: "更新",
+            rows: [
+                makeSettingRow(
+                    symbolName: "number",
+                    title: "当前版本",
+                    subtitle: getUpdateSettings().statusText,
+                    control: currentVersionLabel
+                ),
+                makeSettingRow(
+                    symbolName: "arrow.triangle.2.circlepath",
+                    title: "自动检查更新",
+                    subtitle: "按 Sparkle 默认频率检查新版本",
+                    control: automaticUpdateCheckSwitch
+                ),
+                makeSettingRow(
+                    symbolName: "square.and.arrow.down",
+                    title: "自动下载更新",
+                    subtitle: "安装或重启前仍由你确认",
+                    control: automaticUpdateDownloadSwitch
+                ),
+                makeSettingRow(
+                    symbolName: "arrow.down.circle",
+                    title: "手动检查",
+                    subtitle: "立即检查 GitHub Release",
+                    control: checkButton
                 )
             ]
         )
@@ -842,6 +926,16 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         }
     }
 
+    private func reloadUpdateControls() {
+        let state = getUpdateSettings()
+        currentVersionLabel.stringValue = state.currentVersion
+        automaticUpdateCheckSwitch.isOn = state.automaticallyChecksForUpdates
+        automaticUpdateCheckSwitch.isEnabled = state.isConfigured
+        automaticUpdateDownloadSwitch.isOn = state.automaticallyDownloadsUpdates
+        automaticUpdateDownloadSwitch.isEnabled = state.isConfigured
+        checkForUpdatesButton?.isEnabled = state.canCheckForUpdates
+    }
+
     private func updateRule(_ bundleID: String, source: InputSourceDescriptor) {
         guard let index = config.rules.firstIndex(where: { $0.bundleID == bundleID }) else { return }
         config.rules[index].inputSourceID = source.id
@@ -875,6 +969,21 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     @objc private func launchAtLoginChanged() {
         config.launchAtLogin = launchAtLoginSwitch.isOn
         onChange(config)
+    }
+
+    @objc private func automaticUpdateCheckChanged() {
+        onAutomaticUpdateCheckChange(automaticUpdateCheckSwitch.isOn)
+        reloadUpdateControls()
+    }
+
+    @objc private func automaticUpdateDownloadChanged() {
+        onAutomaticUpdateDownloadChange(automaticUpdateDownloadSwitch.isOn)
+        reloadUpdateControls()
+    }
+
+    @objc private func checkForUpdatesClicked() {
+        onCheckForUpdates()
+        reloadUpdateControls()
     }
 
     @objc private func appearanceChanged() {

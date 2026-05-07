@@ -123,6 +123,7 @@ final class AccentSwitchControl: NSControl {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
         isOn.toggle()
         sendAction(action, to: target)
     }
