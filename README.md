@@ -10,7 +10,7 @@ AutoInput 是一个轻量 macOS 菜单栏应用，用来按前台应用自动切
 
 ## 下载
 
-最新版本：[AutoInput v0.1.4](https://github.com/weijunjiang123/auto-input/releases/tag/v0.1.4)
+最新版本：[AutoInput v0.1.6](https://github.com/weijunjiang123/auto-input/releases/tag/v0.1.6)
 
 ## 功能
 
@@ -90,7 +90,7 @@ zsh Scripts/build_dmg.sh
 输出路径：
 
 ```text
-dist/AutoInput-0.1.4-macOS.dmg
+dist/AutoInput-0.1.6-macOS.dmg
 ```
 
 本地签名和校验：
@@ -105,7 +105,7 @@ plutil -lint dist/AutoInput.app/Contents/Info.plist
 
 ```bash
 SPARKLE_PRIVATE_KEY="<private key>" \
-DMG_PATH="dist/AutoInput-0.1.4-macOS.dmg" \
+DMG_PATH="dist/AutoInput-0.1.6-macOS.dmg" \
 zsh Scripts/generate_appcast.sh
 ```
 
@@ -154,8 +154,8 @@ SPARKLE_PRIVATE_KEY
 ```bash
 git checkout main
 git pull
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.6
+git push origin v0.1.6
 ```
 
 如果通过 PR 发布，推荐流程是：
