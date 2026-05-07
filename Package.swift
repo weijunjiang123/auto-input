@@ -12,11 +12,17 @@ let package = Package(
         .executable(name: "AutoInput", targets: ["AutoInput"]),
         .executable(name: "AutoInputCoreTests", targets: ["AutoInputCoreTests"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.1")
+    ],
     targets: [
         .target(name: "AutoInputCore"),
         .executableTarget(
             name: "AutoInput",
-            dependencies: ["AutoInputCore"],
+            dependencies: [
+                "AutoInputCore",
+                .product(name: "Sparkle", package: "Sparkle")
+            ],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("Carbon"),

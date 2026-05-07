@@ -12,7 +12,7 @@ struct StatusMenuModel {
 final class StatusMenuPopoverView: NSView {
     private enum Layout {
         static let width: CGFloat = 260
-        static let height: CGFloat = 259
+        static let height: CGFloat = 286
         static let inset: CGFloat = 14
     }
 
@@ -37,6 +37,7 @@ final class StatusMenuPopoverView: NSView {
     private let onEnabledChange: (Bool) -> Void
     private let onAddCurrentApplication: () -> Void
     private let onRefreshInputSources: () -> Void
+    private let onCheckForUpdates: () -> Void
     private let onOpenRules: () -> Void
     private let onOpenSettings: () -> Void
     private let onQuit: () -> Void
@@ -47,6 +48,7 @@ final class StatusMenuPopoverView: NSView {
         onEnabledChange: @escaping (Bool) -> Void,
         onAddCurrentApplication: @escaping () -> Void,
         onRefreshInputSources: @escaping () -> Void,
+        onCheckForUpdates: @escaping () -> Void,
         onOpenRules: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
         onQuit: @escaping () -> Void
@@ -55,6 +57,7 @@ final class StatusMenuPopoverView: NSView {
         self.onEnabledChange = onEnabledChange
         self.onAddCurrentApplication = onAddCurrentApplication
         self.onRefreshInputSources = onRefreshInputSources
+        self.onCheckForUpdates = onCheckForUpdates
         self.onOpenRules = onOpenRules
         self.onOpenSettings = onOpenSettings
         self.onQuit = onQuit
@@ -114,6 +117,13 @@ final class StatusMenuPopoverView: NSView {
             title: "规则管理",
             accentColor: accentColor,
             action: onOpenRules
+        ))
+        stack.addArrangedSubview(MenuActionRow(
+            symbolName: "arrow.down.circle",
+            symbolColor: accentColor,
+            title: "检查更新...",
+            accentColor: accentColor,
+            action: onCheckForUpdates
         ))
         stack.addArrangedSubview(MenuActionRow(
             symbolName: model.isEnabled ? "pause.circle" : "play.circle",

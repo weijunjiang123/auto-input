@@ -10,7 +10,7 @@ AutoInput 是一个轻量 macOS 菜单栏应用，用来按前台应用自动切
 
 ## 下载
 
-最新版本：[AutoInput v0.1.4](https://github.com/weijunjiang123/auto-input/releases/tag/v0.1.4)
+最新版本：[AutoInput v0.1.6](https://github.com/weijunjiang123/auto-input/releases/tag/v0.1.6)
 
 ## 功能
 
@@ -20,6 +20,7 @@ AutoInput 是一个轻量 macOS 菜单栏应用，用来按前台应用自动切
 - 从正在运行的应用快速添加规则
 - 支持默认输入法 fallback
 - 支持搜索应用规则
+- 支持 Sparkle 应用内检查和下载更新
 - 支持本地 JSON 配置
 
 ## 系统要求
@@ -65,7 +66,14 @@ swift build --product AutoInput
 Scripts/build_app.sh
 ```
 
-打包脚本会把 `assets/logo.png` 转成 `AutoInput.icns`，并写入应用图标。
+打包脚本会把 `assets/logo.png` 转成 `AutoInput.icns`，写入应用图标，并把 Sparkle framework 嵌入 app bundle。
+
+本地构建默认不会启用 Sparkle 更新检查。如需启用，先生成 Sparkle EdDSA key，并在打包时传入公钥：
+
+```bash
+.build/artifacts/sparkle/Sparkle/bin/generate_keys
+SPARKLE_PUBLIC_ED_KEY="<public key>" Scripts/build_app.sh
+```
 
 输出路径：
 
@@ -82,7 +90,7 @@ zsh Scripts/build_dmg.sh
 输出路径：
 
 ```text
-dist/AutoInput-0.1.4-macOS.dmg
+dist/AutoInput-0.1.6-macOS.dmg
 ```
 
 本地签名和校验：
@@ -91,6 +99,20 @@ dist/AutoInput-0.1.4-macOS.dmg
 codesign --force --deep --sign - dist/AutoInput.app
 codesign --verify --deep --strict dist/AutoInput.app
 plutil -lint dist/AutoInput.app/Contents/Info.plist
+```
+
+生成 Sparkle appcast：
+
+```bash
+SPARKLE_PRIVATE_KEY="<private key>" \
+DMG_PATH="dist/AutoInput-0.1.6-macOS.dmg" \
+zsh Scripts/generate_appcast.sh
+```
+
+输出路径：
+
+```text
+dist/appcast.xml
 ```
 
 ## CI
@@ -115,15 +137,25 @@ GitHub Actions 工作流位于：
 
 - tag 格式：`v0.1.2`、`v1.2.3`
 - 产物：`AutoInput-<tag>-macOS.zip`、`AutoInput-<tag>-macOS.dmg`
-- 校验文件：`.zip.sha256`、`.dmg.sha256`
+- Sparkle appcast：`appcast.xml`
+- 校验文件：`checksums.txt`
+
+Release workflow 需要配置 GitHub Secrets：
+
+```text
+SPARKLE_PUBLIC_ED_KEY
+SPARKLE_PRIVATE_KEY
+```
+
+`SPARKLE_PUBLIC_ED_KEY` 会写入 app bundle；`SPARKLE_PRIVATE_KEY` 只在 GitHub Actions 中用于签名 appcast，不应提交到仓库。
 
 发布一个新版本：
 
 ```bash
 git checkout main
 git pull
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.6
+git push origin v0.1.6
 ```
 
 如果通过 PR 发布，推荐流程是：

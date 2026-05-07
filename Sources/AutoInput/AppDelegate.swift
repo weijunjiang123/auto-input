@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let configStore = ConfigStore()
     private let inputSourceManager = InputSourceManager()
     private let loginItemManager = LoginItemManager()
+    private let updateManager = UpdateManager()
 
     private var config = AutoInputConfig.empty
     private var inputSources: [InputSourceDescriptor] = []
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inputSources = inputSourceManager.enabledInputSources()
         seedInitialDefaults()
         setupStatusItem()
+        updateManager.startIfConfigured()
         startInputSourceChangeMonitoring()
         startMonitoring()
 
@@ -67,7 +69,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             runningApplications: { [weak self] in self?.runningApplicationCandidates() ?? [] },
             onAddRunningApplication: { [weak self] application in self?.addRunningApplicationRule(application) },
             onAddApplication: { [weak self] appURL in self?.addApplicationRule(at: appURL) },
-            onRefreshInputSources: { [weak self] in self?.refreshInputSources(showStatus: true) }
+            onRefreshInputSources: { [weak self] in self?.refreshInputSources(showStatus: true) },
+            getUpdateSettings: { [weak self] in self?.updateManager.state ?? UpdateSettingsState.unavailable },
+            onAutomaticUpdateCheckChange: { [weak self] enabled in
+                self?.updateManager.setAutomaticallyChecksForUpdates(enabled)
+            },
+            onAutomaticUpdateDownloadChange: { [weak self] enabled in
+                self?.updateManager.setAutomaticallyDownloadsUpdates(enabled)
+            },
+            onCheckForUpdates: { [weak self] in self?.checkForUpdates(nil) }
         )
         settingsWindowController = controller
         controller.onClose = { [weak self] in
@@ -87,6 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func applyNow(_ sender: Any?) {
         guard let app = NSWorkspace.shared.frontmostApplication else { return }
         applyRule(for: app)
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        updateManager.checkForUpdates(sender)
+        settingsWindowController?.reload(config: config)
     }
 
     @objc private func quit(_ sender: Any?) {
@@ -246,6 +261,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onRefreshInputSources: { [weak self] in
                 self?.refreshInputSources(showStatus: true)
+            },
+            onCheckForUpdates: { [weak self] in
+                self?.closeStatusPopovers()
+                self?.checkForUpdates(nil)
             },
             onOpenRules: { [weak self] in
                 self?.closeStatusPopovers()

@@ -53,6 +53,21 @@ jobs:
           swift --version
           xcodebuild -version
 
+      - name: Validate Sparkle secrets
+        env:
+          SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_PUBLIC_ED_KEY" ]]; then
+            echo "Missing SPARKLE_PUBLIC_ED_KEY secret." >&2
+            exit 1
+          fi
+
+          if [[ -z "$SPARKLE_PRIVATE_KEY" ]]; then
+            echo "Missing SPARKLE_PRIVATE_KEY secret." >&2
+            exit 1
+          fi
+
       - name: Run core tests
         run: |
           export SWIFTPM_CACHE_PATH="$PWD/.build/swiftpm-cache"
@@ -69,6 +84,7 @@ jobs:
         run: APP_VERSION="${VERSION#v}" Scripts/build_app.sh
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
 
       - name: Sign app locally
         run: codesign --force --deep --sign - dist/AutoInput.app
@@ -83,26 +99,59 @@ jobs:
       - name: Archive app
         run: |
           ditto -c -k --keepParent dist/AutoInput.app "dist/${{ steps.version.outputs.artifact_name }}.zip"
-          shasum -a 256 "dist/${{ steps.version.outputs.artifact_name }}.zip" > "dist/${{ steps.version.outputs.artifact_name }}.zip.sha256"
 
       - name: Create DMG
         run: |
           APP_VERSION="${VERSION#v}" \
           DMG_NAME="${{ steps.version.outputs.artifact_name }}.dmg" \
           zsh Scripts/build_dmg.sh
-          shasum -a 256 "dist/${{ steps.version.outputs.artifact_name }}.dmg" > "dist/${{ steps.version.outputs.artifact_name }}.dmg.sha256"
         env:
           VERSION: ${{ steps.version.outputs.version }}
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          shasum -a 256 "${{ steps.version.outputs.artifact_name }}.zip" "${{ steps.version.outputs.artifact_name }}.dmg" > checksums.txt
+
+      - name: Generate Sparkle appcast
+        run: |
+          SPARKLE_PRIVATE_KEY="$SPARKLE_PRIVATE_KEY" \
+          DMG_PATH="dist/${{ steps.version.outputs.artifact_name }}.dmg" \
+          DOWNLOAD_URL_PREFIX="https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.version }}/" \
+          zsh Scripts/generate_appcast.sh
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.version }}
           name: AutoInput ${{ steps.version.outputs.version }}
+          body: |
+            ## 下载
+
+            推荐下载 `AutoInput-${{ steps.version.outputs.version }}-macOS.dmg`，打开后拖拽到 Applications。
+
+            ## 兼容性
+
+            - macOS 13 或更高版本
+            - 本版本包含 Sparkle 更新检查，后续可在应用内检查和下载新版本
+            - 安装和重启仍由用户确认
+
+            ## 校验
+
+            下载后可用下面命令校验：
+
+            ```bash
+            shasum -a 256 AutoInput-${{ steps.version.outputs.version }}-macOS.dmg
+            ```
+
+            对照附件中的 `checksums.txt`。
+
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
             dist/${{ steps.version.outputs.artifact_name }}.zip
-            dist/${{ steps.version.outputs.artifact_name }}.zip.sha256
             dist/${{ steps.version.outputs.artifact_name }}.dmg
-            dist/${{ steps.version.outputs.artifact_name }}.dmg.sha256
+            dist/checksums.txt
+            dist/appcast.xml
