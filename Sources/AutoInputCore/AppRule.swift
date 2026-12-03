@@ -164,6 +164,36 @@ public struct AutoInputConfig: Codable, Equatable {
             rules.append(rule)
         }
     }
+
+    @discardableResult
+    public mutating func updateRule(bundleID: String, inputSource: InputSourceDescriptor) -> Bool {
+        guard let index = rules.firstIndex(where: { $0.bundleID == bundleID }) else {
+            return false
+        }
+
+        rules[index].inputSourceID = inputSource.id
+        rules[index].inputSourceName = inputSource.name
+        return true
+    }
+
+    @discardableResult
+    public mutating func updateRule(bundleID: String, forceEnglishPunctuation: Bool) -> Bool {
+        guard let index = rules.firstIndex(where: { $0.bundleID == bundleID }) else {
+            return false
+        }
+
+        rules[index].forceEnglishPunctuation = forceEnglishPunctuation
+        return true
+    }
+
+    public mutating func removeRule(bundleID: String) {
+        rules.removeAll { $0.bundleID == bundleID }
+    }
+
+    public mutating func setDefaultInputSource(_ source: InputSourceDescriptor?) {
+        defaultInputSourceID = source?.id
+        defaultInputSourceName = source?.name
+    }
 }
 
 public struct TargetInputSource: Equatable {

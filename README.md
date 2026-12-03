@@ -10,7 +10,7 @@ AutoInput 是一个轻量 macOS 菜单栏应用，用来按前台应用自动切
 
 ## 下载
 
-最新版本：[AutoInput v0.1.6](https://github.com/weijunjiang123/auto-input/releases/tag/v0.1.6)
+最新版本：[AutoInput v0.1.7](https://github.com/weijunjiang123/auto-input/releases/tag/v0.1.7)
 
 ## 功能
 
@@ -26,7 +26,6 @@ AutoInput 是一个轻量 macOS 菜单栏应用，用来按前台应用自动切
 ## 系统要求
 
 - macOS 13 或更高版本
-- Swift 6 / Xcode Command Line Tools
 - 已在系统设置中启用需要切换的输入法
 
 ## 使用
@@ -43,6 +42,8 @@ AutoInput 是一个轻量 macOS 菜单栏应用，用来按前台应用自动切
 ```
 
 ## 本地构建
+
+从源码构建需要 Swift 6 和 Xcode Command Line Tools。
 
 运行核心测试：
 
@@ -90,7 +91,7 @@ zsh Scripts/build_dmg.sh
 输出路径：
 
 ```text
-dist/AutoInput-0.1.6-macOS.dmg
+dist/AutoInput-0.1.7-macOS.dmg
 ```
 
 本地签名和校验：
@@ -105,7 +106,7 @@ plutil -lint dist/AutoInput.app/Contents/Info.plist
 
 ```bash
 SPARKLE_PRIVATE_KEY="<private key>" \
-DMG_PATH="dist/AutoInput-0.1.6-macOS.dmg" \
+DMG_PATH="dist/AutoInput-0.1.7-macOS.dmg" \
 zsh Scripts/generate_appcast.sh
 ```
 
@@ -149,13 +150,13 @@ SPARKLE_PRIVATE_KEY
 
 `SPARKLE_PUBLIC_ED_KEY` 会写入 app bundle；`SPARKLE_PRIVATE_KEY` 只在 GitHub Actions 中用于签名 appcast，不应提交到仓库。
 
-发布一个新版本：
+发布前更新 `VERSION` 和 README 中的版本号，并递增 `Scripts/build_app.sh` 中的默认 `APP_BUILD`，供 Sparkle 判断升级顺序。
 
 ```bash
 git checkout main
 git pull
-git tag v0.1.6
-git push origin v0.1.6
+git tag v0.1.7
+git push origin v0.1.7
 ```
 
 如果通过 PR 发布，推荐流程是：

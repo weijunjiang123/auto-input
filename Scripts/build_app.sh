@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="AutoInput"
 APP_VERSION="${APP_VERSION:-$(<"$ROOT_DIR/VERSION")}"
-APP_BUILD="${APP_BUILD:-2}"
+APP_BUILD="${APP_BUILD:-4}"
 SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://github.com/weijunjiang123/auto-input/releases/latest/download/appcast.xml}"
 SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-__SPARKLE_PUBLIC_ED_KEY__}"
 BUILD_DIR="$ROOT_DIR/.build/release"

@@ -148,6 +148,16 @@ func testConfigStoreRoundTripsJSON() throws {
     expectEqual(loaded, config, "config should round trip through JSON")
 }
 
+func testConfigStoreLoadsEmptyConfigWhenFileIsMissing() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let store = ConfigStore(configDirectory: directory)
+
+    let loaded = try store.load()
+
+    expectEqual(loaded, .empty, "missing config should load empty defaults")
+}
+
 func testInvalidConfigCanBeBackedUpBeforeDefaultsAreSaved() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -290,6 +300,100 @@ func testUpsertingRuleReplacesExistingBundleRule() {
     expectEqual(config.rules.count, 1, "upsert should not duplicate bundle rules")
     expectEqual(config.rules[0].inputSourceID, "new", "upsert should replace input source")
     expectEqual(config.rules[0].forceEnglishPunctuation, true, "upsert should replace punctuation flag")
+}
+
+func testUpdatingRuleInputSourceUsesDescriptor() {
+    var config = AutoInputConfig(
+        defaultInputSourceID: nil,
+        defaultInputSourceName: nil,
+        isEnabled: true,
+        hasOpenedSettings: true,
+        rules: [
+            AppInputRule(
+                bundleID: "com.apple.Terminal",
+                appName: "Terminal",
+                inputSourceID: "old",
+                inputSourceName: "Old",
+                forceEnglishPunctuation: false
+            )
+        ]
+    )
+
+    let updated = config.updateRule(
+        bundleID: "com.apple.Terminal",
+        inputSource: InputSourceDescriptor(id: "new", name: "New", isASCII: true)
+    )
+
+    expectEqual(updated, true, "existing rule should be updated")
+    expectEqual(config.rules[0].inputSourceID, "new", "input source id should come from descriptor")
+    expectEqual(config.rules[0].inputSourceName, "New", "input source name should come from descriptor")
+}
+
+func testUpdatingMissingRuleReturnsFalse() {
+    var config = AutoInputConfig.empty
+
+    let updatedSource = config.updateRule(
+        bundleID: "com.example.Missing",
+        inputSource: InputSourceDescriptor(id: "abc", name: "ABC", isASCII: true)
+    )
+    let updatedPunctuation = config.updateRule(
+        bundleID: "com.example.Missing",
+        forceEnglishPunctuation: true
+    )
+
+    expectEqual(updatedSource, false, "missing source update should report failure")
+    expectEqual(updatedPunctuation, false, "missing punctuation update should report failure")
+}
+
+func testRemovingRuleByBundleID() {
+    var config = AutoInputConfig(
+        defaultInputSourceID: nil,
+        defaultInputSourceName: nil,
+        isEnabled: true,
+        hasOpenedSettings: true,
+        rules: [
+            AppInputRule(
+                bundleID: "com.apple.Terminal",
+                appName: "Terminal",
+                inputSourceID: "terminal",
+                inputSourceName: "Terminal Source",
+                forceEnglishPunctuation: false
+            ),
+            AppInputRule(
+                bundleID: "com.microsoft.VSCode",
+                appName: "Code",
+                inputSourceID: "code",
+                inputSourceName: "Code Source",
+                forceEnglishPunctuation: true
+            )
+        ]
+    )
+
+    config.removeRule(bundleID: "com.apple.Terminal")
+
+    expectEqual(config.rules.map(\.bundleID), ["com.microsoft.VSCode"], "only matching rule should be removed")
+}
+
+func testDefaultInputSourceCanBeSetAndCleared() {
+    var config = AutoInputConfig.empty
+
+    config.setDefaultInputSource(InputSourceDescriptor(id: "abc", name: "ABC", isASCII: true))
+
+    expectEqual(config.defaultInputSourceID, "abc", "default source id should be stored")
+    expectEqual(config.defaultInputSourceName, "ABC", "default source name should be stored")
+
+    config.setDefaultInputSource(nil)
+
+    expectNil(config.defaultInputSourceID, "clearing default source should remove id")
+    expectNil(config.defaultInputSourceName, "clearing default source should remove name")
+}
+
+func testTargetInputSourceReturnsNilWithoutRuleOrDefault() {
+    let config = AutoInputConfig.empty
+
+    let target = config.targetInputSource(for: "com.example.Unknown")
+
+    expectNil(target, "missing default and rule should not switch input source")
 }
 
 func testRuleSearchMatchesNameBundleIDAndEmptyQuery() {
@@ -437,22 +541,3 @@ func testRunningApplicationCandidatesSortByNameThenBundleID() {
         "com.example.ZedB"
     ], "candidates should sort by display name then bundle id")
 }
-
-testExactBundleRuleWinsOverDefaultInputSource()
-testDefaultInputSourceIsUsedWhenNoRuleMatches()
-testDisabledConfigDoesNotReturnATarget()
-try testConfigStoreRoundTripsJSON()
-testTargetInputSourceIncludesEnglishPunctuationPreference()
-testDefaultTargetDoesNotForceEnglishPunctuation()
-try testInvalidConfigCanBeBackedUpBeforeDefaultsAreSaved()
-try testLegacyConfigDefaultsToSystemAppearance()
-try testConfigStoreRoundTripsAppearanceMode()
-try testLegacyConfigDefaultsNewPreferences()
-try testConfigStoreRoundTripsNewPreferences()
-testUpsertingRuleReplacesExistingBundleRule()
-testRuleSearchMatchesNameBundleIDAndEmptyQuery()
-testRunningApplicationCandidatesFilterSelfAndMissingBundleIDs()
-testRunningApplicationCandidatesOnlyIncludeTopLevelRegularApps()
-testRunningApplicationCandidatesCollapseDuplicatesAndUseBestName()
-testRunningApplicationCandidatesSortByNameThenBundleID()
-print("AutoInputCoreTests passed")

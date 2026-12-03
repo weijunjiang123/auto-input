@@ -170,18 +170,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let popover = NSPopover()
         popover.behavior = .transient
-        popover.contentSize = view.fittingSize
         popover.contentViewController = controller
+        popover.contentSize = view.frame.size
+        popover.appearance = SettingsStyle.appearance(for: config.appearanceMode)
         statusMenuPopover = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         startStatusMenuDismissMonitoring()
     }
 
     private func refreshStatusMenu() {
-        guard let popover = statusMenuPopover, popover.isShown else { return }
-        let view = makeStatusMenuView()
-        popover.contentSize = view.fittingSize
-        popover.contentViewController?.view = view
+        guard let popover = statusMenuPopover, popover.isShown,
+              let view = popover.contentViewController?.view as? StatusMenuPopoverView else { return }
+        let appearance = SettingsStyle.appearance(for: config.appearanceMode)
+        if popover.appearance?.name != appearance?.name {
+            popover.appearance = appearance
+        }
+        view.update(model: statusMenuModel)
     }
 
     private func closeStatusPopovers() {
@@ -246,13 +250,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var statusMenuModel: StatusMenuModel {
+        StatusMenuModel(
+            isEnabled: config.isEnabled,
+            defaultInputSourceName: config.defaultInputSourceName ?? "不切换",
+            accentColor: config.accentColor
+        )
+    }
+
     private func makeStatusMenuView() -> StatusMenuPopoverView {
         StatusMenuPopoverView(
-            model: StatusMenuModel(
-                isEnabled: config.isEnabled,
-                defaultInputSourceName: config.defaultInputSourceName ?? "不切换",
-                accentColor: config.accentColor
-            ),
+            model: statusMenuModel,
             onEnabledChange: { [weak self] enabled in
                 self?.setServiceEnabled(enabled)
             },
@@ -366,15 +374,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyAppearance() {
-        switch config.appearanceMode {
-        case .system:
-            NSApp.appearance = nil
-        case .light:
-            NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark:
-            NSApp.appearance = NSAppearance(named: .darkAqua)
+        let appearance = SettingsStyle.appearance(for: config.appearanceMode)
+        if NSApp.appearance?.name != appearance?.name {
+            NSApp.appearance = appearance
         }
-        settingsWindowController?.window?.appearance = NSApp.appearance
     }
 
     private func applyStatusItemIcon() {
@@ -482,6 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             config.rules[index].appName = appName
             statusMessage = "已更新：\(appName)"
             saveConfig()
+            settingsWindowController?.statusMessage = statusMessage
             settingsWindowController?.selectRule(bundleID: bundleID)
             settingsWindowController?.reload(config: config)
             return
@@ -506,6 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ))
         statusMessage = "已添加：\(appName)"
         saveConfig()
+        settingsWindowController?.statusMessage = statusMessage
         settingsWindowController?.selectRule(bundleID: bundleID)
         settingsWindowController?.reload(config: config)
         refreshStatusMenu()

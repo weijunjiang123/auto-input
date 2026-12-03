@@ -2,126 +2,169 @@ import AppKit
 import AutoInputCore
 
 final class RuleRowView: NSView {
+    enum Layout {
+        static let listInset: CGFloat = 5
+        static let iconInset: CGFloat = 13
+        static let punctuationInset: CGFloat = 34
+        static let inputWidth: CGFloat = 164
+        static let inputOffset: CGFloat = inputWidth + 36
+    }
+
     private let rule: AppInputRule
     private let inputSources: [InputSourceDescriptor]
+    private let accentColor: NSColor
     private let onSelect: () -> Void
     private let onInputSourceChange: (InputSourceDescriptor) -> Void
     private let onPunctuationChange: (Bool) -> Void
+    private var isSelected = false
+
+    var bundleID: String { rule.bundleID }
 
     init(
         rule: AppInputRule,
         inputSources: [InputSourceDescriptor],
         isSelected: Bool,
-        density: AppInterfaceDensity = .comfortable,
-        accentColor: AppAccentColor = .system,
+        density: AppInterfaceDensity,
+        accentColor: AppAccentColor,
         onSelect: @escaping () -> Void,
         onInputSourceChange: @escaping (InputSourceDescriptor) -> Void,
         onPunctuationChange: @escaping (Bool) -> Void
     ) {
         self.rule = rule
         self.inputSources = inputSources
+        self.accentColor = SettingsStyle.accentColor(for: accentColor)
         self.onSelect = onSelect
         self.onInputSourceChange = onInputSourceChange
         self.onPunctuationChange = onPunctuationChange
         super.init(frame: .zero)
-        build(isSelected: isSelected, density: density, accentColor: accentColor)
+        build(density: density)
+        setSelected(isSelected)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func setSelected(_ selected: Bool) {
+        isSelected = selected
+        setAccessibilitySelected(selected)
+        updateSelectionBackground()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateSelectionBackground()
+    }
+
+    private func updateSelectionBackground() {
+        let appearance = effectiveAppearance
+        appearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = isSelected
+                ? accentColor.withAlphaComponent(SettingsStyle.isDark(appearance) ? 0.22 : 0.11).cgColor
+                : nil
+        }
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+    }
+
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         onSelect()
     }
 
-    private func build(isSelected: Bool, density: AppInterfaceDensity, accentColor: AppAccentColor) {
-        let accentColor = SettingsStyle.accentColor(for: accentColor)
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.backgroundColor = (
-            isSelected ? accentColor.withAlphaComponent(SettingsStyle.isDark ? 0.22 : 0.12) : SettingsStyle.row
-        ).cgColor
-        let idleBorder = SettingsStyle.isDark ? NSColor(white: 1, alpha: 0.06) : NSColor(white: 0, alpha: 0.07)
-        layer?.borderColor = (isSelected ? accentColor.withAlphaComponent(0.45) : idleBorder).cgColor
-        layer?.borderWidth = 1
-        translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: density == .compact ? 34 : 40).isActive = true
+    override func keyDown(with event: NSEvent) {
+        guard event.charactersIgnoringModifiers == " " else {
+            super.keyDown(with: event)
+            return
+        }
+        onSelect()
+    }
 
-        let accent = NSView()
-        accent.wantsLayer = true
-        accent.layer?.backgroundColor = isSelected ? accentColor.cgColor : NSColor.clear.cgColor
-        accent.layer?.cornerRadius = 2
+    private func build(density: AppInterfaceDensity) {
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        focusRingType = .default
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: density == .compact ? 36 : 46).isActive = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(rule.appName)
 
         let icon = NSImageView()
-        icon.image = NSWorkspace.shared.icon(forFile: appPathForBundleID(rule.bundleID) ?? "")
+        if let path = appPathForBundleID(rule.bundleID) {
+            icon.image = NSWorkspace.shared.icon(forFile: path)
+        } else {
+            icon.image = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil)
+            icon.contentTintColor = .secondaryLabelColor
+        }
         icon.imageScaling = .scaleProportionallyUpOrDown
 
-        let name = NSTextField(labelWithString: rule.appName)
-        name.font = .systemFont(ofSize: 12, weight: .medium)
-        name.textColor = SettingsStyle.text
+        let name = SettingsViewFactory.label(rule.appName, size: 13, weight: .medium)
         name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        name.toolTip = "\(rule.appName) · \(rule.bundleID)"
 
-        name.toolTip = rule.bundleID
-
-        let appStack = NSStackView(views: [name])
-        appStack.orientation = .horizontal
-        appStack.spacing = 0
-        appStack.alignment = .leading
-
-        let popup = NSPopUpButton()
-        popup.controlSize = .small
-        popup.removeAllItems()
-        for source in inputSources {
-            popup.addItem(withTitle: source.name)
-            popup.lastItem?.representedObject = source.id
-        }
-        if let index = popup.itemArray.firstIndex(where: { $0.representedObject as? String == rule.inputSourceID }) {
-            popup.selectItem(at: index)
-        }
-        popup.target = self
-        popup.action = #selector(inputSourceChanged(_:))
-
+        let popup = makeInputSourcePopup()
         let punctuation = AccentSwitchControl(size: .small)
         punctuation.isOn = rule.forceEnglishPunctuation
         punctuation.accentColor = accentColor
         punctuation.target = self
         punctuation.action = #selector(punctuationChanged(_:))
-        punctuation.toolTip = "英文标点"
+        punctuation.toolTip = "使用英文标点"
+        punctuation.setAccessibilityLabel("\(rule.appName)使用英文标点")
 
-        for view in [accent, icon, appStack, popup, punctuation] {
+        for view in [icon, name, popup, punctuation] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
+            view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
 
         NSLayoutConstraint.activate([
-            accent.leadingAnchor.constraint(equalTo: leadingAnchor),
-            accent.centerYAnchor.constraint(equalTo: centerYAnchor),
-            accent.widthAnchor.constraint(equalToConstant: 3),
-            accent.heightAnchor.constraint(equalToConstant: 20),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.iconInset),
+            icon.widthAnchor.constraint(equalToConstant: 23),
+            icon.heightAnchor.constraint(equalToConstant: 23),
 
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 20),
-            icon.heightAnchor.constraint(equalToConstant: 20),
+            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 9),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: popup.leadingAnchor, constant: -10),
 
-            appStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 9),
-            appStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            appStack.widthAnchor.constraint(greaterThanOrEqualToConstant: 96),
-            appStack.trailingAnchor.constraint(lessThanOrEqualTo: popup.leadingAnchor, constant: -8),
+            popup.leadingAnchor.constraint(equalTo: punctuation.centerXAnchor, constant: -Layout.inputOffset),
+            popup.widthAnchor.constraint(equalToConstant: Layout.inputWidth),
 
-            popup.centerYAnchor.constraint(equalTo: centerYAnchor),
-            popup.trailingAnchor.constraint(equalTo: punctuation.leadingAnchor, constant: -14),
-            popup.widthAnchor.constraint(equalToConstant: 154),
-
-            punctuation.centerYAnchor.constraint(equalTo: centerYAnchor),
-            punctuation.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14)
+            punctuation.centerXAnchor.constraint(equalTo: trailingAnchor, constant: -Layout.punctuationInset)
         ])
     }
 
+    private func makeInputSourcePopup() -> NSPopUpButton {
+        let popup = NSPopUpButton()
+        popup.controlSize = .small
+        for source in inputSources {
+            let item = NSMenuItem(title: source.name, action: nil, keyEquivalent: "")
+            item.representedObject = source.id
+            popup.menu?.addItem(item)
+        }
+        if let item = popup.itemArray.first(where: { $0.representedObject as? String == rule.inputSourceID }) {
+            popup.select(item)
+        } else {
+            let item = NSMenuItem(title: "\(rule.inputSourceName)（不可用）", action: nil, keyEquivalent: "")
+            popup.menu?.insertItem(item, at: 0)
+            popup.select(item)
+        }
+        popup.target = self
+        popup.action = #selector(inputSourceChanged(_:))
+        popup.toolTip = "为 \(rule.appName) 选择输入法"
+        popup.setAccessibilityLabel("\(rule.appName)的输入法")
+        popup.isEnabled = !inputSources.isEmpty
+        return popup
+    }
+
     @objc private func inputSourceChanged(_ sender: NSPopUpButton) {
-        guard let id = sender.selectedItem?.representedObject as? String else { return }
-        guard let source = inputSources.first(where: { $0.id == id }) else { return }
+        guard let id = sender.selectedItem?.representedObject as? String,
+              let source = inputSources.first(where: { $0.id == id }) else { return }
         onInputSourceChange(source)
     }
 
