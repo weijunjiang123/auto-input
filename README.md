@@ -1,174 +1,106 @@
-# AutoInput
-
 <p align="center">
-  <img src="assets/logo.png" alt="AutoInput logo" width="96">
+  <img src="assets/logo.png" alt="AutoInput 图标" width="96">
 </p>
 
-AutoInput 是一个轻量 macOS 菜单栏应用，用来按前台应用自动切换输入法。它主要解决开发场景里的中英文切换问题：打开终端、编辑器或代码工具时自动切到英文输入法，减少手动切换。
+<h1 align="center">AutoInput</h1>
 
-![AutoInput 设置界面](assets/screenshot.png)
+<p align="center"><strong>按应用自动切换输入法</strong></p>
 
-## 下载
+<p align="center">给终端设 ABC，给聊天设拼音。切换应用时，AutoInput 会按你的规则选好输入法。</p>
 
-最新版本：[AutoInput v0.1.7](https://github.com/weijunjiang123/auto-input/releases/tag/v0.1.7)
+<p align="center">
+  <a href="https://github.com/weijunjiang123/auto-input/releases/latest"><strong>下载 macOS 版</strong></a>
+  · <a href="#快速开始">快速开始</a>
+  · <a href="#源码构建">源码构建</a>
+</p>
 
-## 功能
+<p align="center"><sub>适用于 Apple 芯片 Mac · macOS 13 或更新版本</sub></p>
 
-- 菜单栏常驻运行
-- 按应用 Bundle ID 匹配规则
-- 为每个应用指定目标输入法
-- 从正在运行的应用快速添加规则
-- 支持默认输入法 fallback
-- 支持搜索应用规则
-- 支持 Sparkle 应用内检查和下载更新
-- 支持本地 JSON 配置
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/preview-dark.png">
+    <img src="assets/preview-light.png" alt="AutoInput 应用规则页，终端和代码编辑器使用 ABC，备忘录和信息使用简体拼音" width="820">
+  </picture>
+</p>
 
-## 系统要求
+## 快速开始
 
-- macOS 13 或更高版本
-- 已在系统设置中启用需要切换的输入法
+1. **安装。** 从上方下载 `.dmg`，打开后将 AutoInput 拖入「应用程序」，再打开 AutoInput。
+2. **添加规则。** 点击菜单栏的 AutoInput 图标，进入「规则管理」→「添加应用」。可以选择正在运行的应用，也可以浏览应用文件。
+3. **选好输入法。** 在对应应用的「输入法」一栏选择目标输入法，然后切换到那个应用试一下。
 
-## 使用
+如果列表里找不到需要的输入法，先在 macOS「系统设置」→「键盘」中添加，再从 AutoInput 菜单栏选择「刷新输入法」。
 
-1. 构建或下载 `AutoInput.app`。
-2. 打开应用后，它会出现在菜单栏。
-3. 点击菜单栏图标，进入 `设置`。
-4. 设置默认输入法，并为应用添加专属规则。
+首次打开时如遇到开发者验证提示，请确认安装包来自本项目的 GitHub Release，再参照 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)。
 
-配置文件位置：
+## 日常使用
 
-```text
-~/Library/Application Support/AutoInput/config.json
-```
+- **默认输入法。** 应用专属规则优先生效。其他应用使用「设置」→「输入法」中的默认输入法。
+- **从菜单栏操作。** 用顶部开关暂停或恢复自动切换，或点「添加当前应用」快速建一条规则。应用内也可以检查更新。
+- **外观与启动。** 可跟随系统外观，也可固定浅色或深色。强调色、界面密度和开机自启动都可以在设置里调整。
+- **按需使用英文标点。** 可以为单条规则开启「英文标点」，实际效果取决于输入法。
 
-## 本地构建
+规则保存在本机的 `~/Library/Application Support/AutoInput/config.json`。
+
+## 源码构建
 
 从源码构建需要 Swift 6 和 Xcode Command Line Tools。
 
-运行核心测试：
-
 ```bash
+git clone https://github.com/weijunjiang123/auto-input.git
+cd auto-input
+
 export SWIFTPM_CACHE_PATH="$PWD/.build/swiftpm-cache"
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
 swift run AutoInputCoreTests
-```
-
-构建可执行文件：
-
-```bash
-export SWIFTPM_CACHE_PATH="$PWD/.build/swiftpm-cache"
-export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
-swift build --product AutoInput
-```
-
-打包 `.app`：
-
-```bash
 Scripts/build_app.sh
+codesign --force --deep --sign - dist/AutoInput.app
+open dist/AutoInput.app
 ```
 
-打包脚本会把 `assets/logo.png` 转成 `AutoInput.icns`，写入应用图标，并把 Sparkle framework 嵌入 app bundle。
+<details>
+<summary>打包、签名与发布</summary>
 
-本地构建默认不会启用 Sparkle 更新检查。如需启用，先生成 Sparkle EdDSA key，并在打包时传入公钥：
+### 本地打包
+
+运行 `swift build --product AutoInput` 可单独构建调试目标。`Scripts/build_app.sh` 会把应用图标和 Sparkle 框架放进 `dist/AutoInput.app`。对应用完成本地签名后，可以校验并生成 DMG。
 
 ```bash
-.build/artifacts/sparkle/Sparkle/bin/generate_keys
-SPARKLE_PUBLIC_ED_KEY="<public key>" Scripts/build_app.sh
-```
-
-输出路径：
-
-```text
-dist/AutoInput.app
-```
-
-生成 DMG 安装包：
-
-```bash
+codesign --verify --deep --strict dist/AutoInput.app
+plutil -lint dist/AutoInput.app/Contents/Info.plist
 zsh Scripts/build_dmg.sh
 ```
 
-输出路径：
+DMG 输出到 `dist/AutoInput-<version>-macOS.dmg`。[构建工作流](.github/workflows/build.yml)会运行核心测试、编译、打包和签名校验，并上传 ZIP 与 DMG。
 
-```text
-dist/AutoInput-0.1.7-macOS.dmg
-```
+### Sparkle 更新
 
-本地签名和校验：
+本地包默认关闭更新检查。自建更新源时，先运行 `.build/artifacts/sparkle/Sparkle/bin/generate_keys` 生成密钥，再将对应的公钥和更新源地址传给打包脚本。
 
 ```bash
-codesign --force --deep --sign - dist/AutoInput.app
-codesign --verify --deep --strict dist/AutoInput.app
-plutil -lint dist/AutoInput.app/Contents/Info.plist
+SPARKLE_PUBLIC_ED_KEY="<public key>" \
+SPARKLE_FEED_URL="https://example.com/appcast.xml" \
+Scripts/build_app.sh
 ```
 
-生成 Sparkle appcast：
+发布更新源时，将签名私钥通过 `SPARKLE_PRIVATE_KEY` 或 `PRIVATE_KEY_FILE` 提供给脚本，再使用构建好的 DMG 生成 `dist/appcast.xml`。私钥保存在本地或 GitHub Actions Secrets 中。
 
 ```bash
-SPARKLE_PRIVATE_KEY="<private key>" \
-DMG_PATH="dist/AutoInput-0.1.7-macOS.dmg" \
+DMG_PATH="dist/AutoInput-$(cat VERSION)-macOS.dmg" \
+DOWNLOAD_URL_PREFIX="https://example.com/downloads/" \
 zsh Scripts/generate_appcast.sh
 ```
 
-输出路径：
+### GitHub 发布
 
-```text
-dist/appcast.xml
-```
+1. 更新 `VERSION`，并递增 `Scripts/build_app.sh` 中默认的 `APP_BUILD`，供 Sparkle 判断升级顺序。
+2. 在 `main` 的目标提交上创建并推送 `v<version>` 标签。
+3. [发布工作流](.github/workflows/release.yml)会生成 GitHub Release，上传 DMG、ZIP、SHA-256 校验文件和 Sparkle appcast。
 
-## CI
+发布工作流需要 `SPARKLE_PUBLIC_ED_KEY` 和 `SPARKLE_PRIVATE_KEY` 两个 Actions Secrets。发布产物使用 ad-hoc 签名。
 
-GitHub Actions 工作流位于：
+</details>
 
-```text
-.github/workflows/build.yml
-.github/workflows/release.yml
-```
+## 反馈
 
-`build.yml` 会在 PR、`main` / `master` 推送和手动触发时执行：
-
-- 核心测试
-- Debug 编译
-- Release 打包
-- Ad-hoc 签名
-- Bundle 校验
-- 上传 zip 和 dmg artifact
-
-`release.yml` 会在推送版本 tag 时自动发布 Release：
-
-- tag 格式：`v0.1.2`、`v1.2.3`
-- 产物：`AutoInput-<tag>-macOS.zip`、`AutoInput-<tag>-macOS.dmg`
-- Sparkle appcast：`appcast.xml`
-- 校验文件：`checksums.txt`
-
-Release workflow 需要配置 GitHub Secrets：
-
-```text
-SPARKLE_PUBLIC_ED_KEY
-SPARKLE_PRIVATE_KEY
-```
-
-`SPARKLE_PUBLIC_ED_KEY` 会写入 app bundle；`SPARKLE_PRIVATE_KEY` 只在 GitHub Actions 中用于签名 appcast，不应提交到仓库。
-
-发布前更新 `VERSION` 和 README 中的版本号，并递增 `Scripts/build_app.sh` 中的默认 `APP_BUILD`，供 Sparkle 判断升级顺序。
-
-```bash
-git checkout main
-git pull
-git tag v0.1.7
-git push origin v0.1.7
-```
-
-如果通过 PR 发布，推荐流程是：
-
-1. 创建 PR，等待 `Build AutoInput` 通过。
-2. 合并 PR 到 `main`。
-3. 在合并后的 commit 上创建并推送 `v*.*.*` tag。
-4. GitHub Actions 自动创建 Release，并上传 zip/dmg 安装包。
-
-## 当前限制
-
-- 当前版本只支持按应用切换。
-- 输入法必须先在 macOS 系统设置中启用。
-- `英文标点` 使用 macOS 公开的 ASCII 键盘布局 override，具体效果可能受输入法自身实现影响。
-- CI 产物使用 ad-hoc 签名，正式分发仍建议使用 Apple Developer ID 签名和 notarization。
+遇到问题时，可以附上 macOS 版本、AutoInput 版本和复现步骤。[提交 Issue](https://github.com/weijunjiang123/auto-input/issues)
