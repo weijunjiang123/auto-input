@@ -14,9 +14,10 @@ final class RuleRowView: NSView {
     private let inputSources: [InputSourceDescriptor]
     private let accentColor: NSColor
     private let onSelect: () -> Void
-    private let onInputSourceChange: (InputSourceDescriptor?) -> Void
+    private let onInputSourceChange: (AppInputRuleSelection) -> Void
     private let onPunctuationChange: (Bool) -> Void
     private let keepCurrentItem = NSMenuItem(title: "保持当前输入法", action: nil, keyEquivalent: "")
+    private let rememberLastItem = NSMenuItem(title: "记住上次使用", action: nil, keyEquivalent: "")
     private var isSelected = false
 
     var bundleID: String { rule.bundleID }
@@ -28,7 +29,7 @@ final class RuleRowView: NSView {
         density: AppInterfaceDensity,
         accentColor: AppAccentColor,
         onSelect: @escaping () -> Void,
-        onInputSourceChange: @escaping (InputSourceDescriptor?) -> Void,
+        onInputSourceChange: @escaping (AppInputRuleSelection) -> Void,
         onPunctuationChange: @escaping (Bool) -> Void
     ) {
         self.rule = rule
@@ -113,7 +114,7 @@ final class RuleRowView: NSView {
         let popup = makeInputSourcePopup()
         let punctuation = AccentSwitchControl(size: .small)
         punctuation.isOn = rule.forceEnglishPunctuation
-        punctuation.isEnabled = !rule.keepsCurrentInputSource
+        punctuation.isEnabled = rule.mode == .fixed
         punctuation.accentColor = accentColor
         punctuation.target = self
         punctuation.action = #selector(punctuationChanged(_:))
@@ -146,13 +147,17 @@ final class RuleRowView: NSView {
         popup.controlSize = .small
         keepCurrentItem.toolTip = "跳过默认输入法，保留当前输入法和标点"
         popup.menu?.addItem(keepCurrentItem)
+        rememberLastItem.toolTip = "在此次运行期间记住此应用最后使用的输入法"
+        popup.menu?.addItem(rememberLastItem)
         for source in inputSources {
             let item = NSMenuItem(title: source.name, action: nil, keyEquivalent: "")
             item.representedObject = source.id
             popup.menu?.addItem(item)
         }
-        if rule.keepsCurrentInputSource {
+        if rule.mode == .keepCurrent {
             popup.select(keepCurrentItem)
+        } else if rule.mode == .rememberLast {
+            popup.select(rememberLastItem)
         } else if let item = popup.itemArray.first(where: { $0.representedObject as? String == rule.inputSourceID }) {
             popup.select(item)
         } else {
@@ -171,9 +176,11 @@ final class RuleRowView: NSView {
         guard let item = sender.selectedItem else { return }
         if let id = item.representedObject as? String {
             guard let source = inputSources.first(where: { $0.id == id }) else { return }
-            onInputSourceChange(source)
+            onInputSourceChange(.fixed(source))
         } else if item === keepCurrentItem {
-            onInputSourceChange(nil)
+            onInputSourceChange(.keepCurrent)
+        } else if item === rememberLastItem {
+            onInputSourceChange(.rememberLast)
         }
     }
 

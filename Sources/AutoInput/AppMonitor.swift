@@ -39,6 +39,7 @@ final class AppMonitor {
     }
 
     private func handleActivation(_ app: NSRunningApplication) {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
         if app.bundleIdentifier != ownBundleID {
             lastExternalApplication = app
         }

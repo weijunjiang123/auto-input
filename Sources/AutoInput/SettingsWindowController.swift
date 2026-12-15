@@ -685,8 +685,8 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
                     self?.selectedBundleID = rule.bundleID
                     self?.updateRuleSelection()
                 },
-                onInputSourceChange: { [weak self] source in
-                    self?.updateRule(rule.bundleID, source: source)
+                onInputSourceChange: { [weak self] selection in
+                    self?.updateRule(rule.bundleID, selection: selection)
                 },
                 onPunctuationChange: { [weak self] enabled in
                     self?.updateRule(rule.bundleID, forceEnglishPunctuation: enabled)
@@ -767,8 +767,8 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         checkForUpdatesButton?.isEnabled = state.canCheckForUpdates
     }
 
-    private func updateRule(_ bundleID: String, source: InputSourceDescriptor?) {
-        guard config.updateRule(bundleID: bundleID, inputSource: source) else { return }
+    private func updateRule(_ bundleID: String, selection: AppInputRuleSelection) {
+        guard config.updateRule(bundleID: bundleID, selection: selection) else { return }
         onChange(config)
         reload(config: config)
     }
