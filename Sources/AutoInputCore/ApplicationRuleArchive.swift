@@ -77,9 +77,9 @@ public struct ApplicationRuleImportPlan {
             switch self {
             case .application(let rule):
                 switch rule.mode {
-                case .fixed: "\(rule.bundleID) · \(rule.inputSourceName)"
-                case .keepCurrent: "\(rule.bundleID) · 保持当前输入法"
-                case .rememberLast: "\(rule.bundleID) · 记住上次使用"
+                case .fixed: rule.inputSourceName + (rule.forceEnglishPunctuation ? " · 英文标点" : "")
+                case .keepCurrent: "保持当前输入法"
+                case .rememberLast: "记住上次使用"
                 }
             case .defaultSource(let source): source.name
             }
@@ -88,8 +88,10 @@ public struct ApplicationRuleImportPlan {
 
     public struct Entry {
         public let item: Item
-        public let hasConflict: Bool
+        public let existingItem: Item?
         public let missingSource: Bool
+
+        public var hasConflict: Bool { existingItem != nil }
     }
 
     public struct Choice {
@@ -117,11 +119,14 @@ public struct ApplicationRuleImportPlan {
             let existing = localRules[rule.bundleID]
             guard existing != rule else { continue }
             let item = Item.application(rule)
-            entries.append(Entry(item: item, hasConflict: existing != nil,
+            entries.append(Entry(item: item, existingItem: existing.map(Item.application),
                                  missingSource: item.requiredSourceID.map { !available.contains($0) } ?? false))
         }
         if let source = archive.defaultInputSource, local.defaultInputSourceID != source.id {
-            entries.append(Entry(item: .defaultSource(source), hasConflict: local.defaultInputSourceID != nil,
+            let existing = local.defaultInputSourceID.map {
+                Item.defaultSource(.init(id: $0, name: local.defaultInputSourceName ?? $0))
+            }
+            entries.append(Entry(item: .defaultSource(source), existingItem: existing,
                                  missingSource: !available.contains(source.id)))
         }
         self.entries = entries
