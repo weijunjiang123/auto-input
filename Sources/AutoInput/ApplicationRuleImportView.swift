@@ -12,7 +12,7 @@ final class ApplicationRuleImportView {
 
     init(plan: ApplicationRuleImportPlan, sources: [InputSourceDescriptor]) {
         rows = plan.entries.map { Row(entry: $0, sources: sources) }
-        view = NSScrollView(frame: NSRect(x: 0, y: 0, width: 504, height: CGFloat(min(286, max(64, rows.count * 60)))))
+        view = NSScrollView(frame: NSRect(x: 0, y: 0, width: 504, height: CGFloat(min(286, max(78, rows.count * 64 + 12)))))
         view.hasVerticalScroller = true
         view.autohidesScrollers = true
         view.borderType = .bezelBorder
@@ -60,24 +60,34 @@ final class ApplicationRuleImportView {
             self.sources = sources
             let title = SettingsViewFactory.label(entry.item.title, size: 13, weight: .semibold)
             let status = (entry.hasConflict ? "与本机冲突" : "新增") + (entry.missingSource ? " · 缺少输入法" : "")
-            let detailText = "\(status) · \(entry.item.description)"
+            let detailText: String
+            if let existing = entry.existingItem {
+                detailText = "本机：\(existing.description) · 文件：\(entry.item.description)"
+            } else {
+                detailText = "文件：\(entry.item.description)"
+            }
+            let subtitle = SettingsViewFactory.label(status, size: 12, color: SettingsStyle.secondaryText)
             let detail = SettingsViewFactory.label(detailText, size: 12, color: SettingsStyle.secondaryText)
-            detail.lineBreakMode = .byTruncatingTail
-            detail.toolTip = detailText
-            title.lineBreakMode = .byTruncatingTail
-            title.toolTip = entry.item.title
-            let text = NSStackView(views: [title, detail])
+            for label in [title, subtitle, detail] {
+                label.lineBreakMode = .byTruncatingTail
+                label.toolTip = label.stringValue
+            }
+            if case .application(let rule) = entry.item {
+                title.toolTip = "\(rule.appName) · \(rule.bundleID)"
+            }
+            let text = NSStackView(views: [title, subtitle, detail])
             text.orientation = .vertical
             text.alignment = .leading
             text.spacing = 3
             text.widthAnchor.constraint(greaterThanOrEqualToConstant: 190).isActive = true
             text.setHuggingPriority(.defaultLow, for: .horizontal)
-            for label in [title, detail] {
+            for label in [title, subtitle, detail] {
                 label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 label.widthAnchor.constraint(lessThanOrEqualTo: text.widthAnchor).isActive = true
             }
 
             view = NSStackView(views: [text])
+            view.distribution = .fill
             view.alignment = .centerY
             view.spacing = 8
             view.heightAnchor.constraint(greaterThanOrEqualToConstant: 42).isActive = true
