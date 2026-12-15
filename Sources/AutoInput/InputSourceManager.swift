@@ -4,6 +4,11 @@ import Carbon
 import Foundation
 
 final class InputSourceManager {
+    func currentInputSourceID() -> String? {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return nil }
+        return stringProperty(source, kTISPropertyInputSourceID)
+    }
+
     func enabledInputSources() -> [InputSourceDescriptor] {
         let sources = copyInputSources(filter: nil)
         let descriptors = sources.compactMap { source -> InputSourceDescriptor? in

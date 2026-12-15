@@ -321,7 +321,7 @@ func testUpdatingRuleInputSourceUsesDescriptor() {
 
     let updated = config.updateRule(
         bundleID: "com.apple.Terminal",
-        inputSource: InputSourceDescriptor(id: "new", name: "New", isASCII: true)
+        selection: .fixed(InputSourceDescriptor(id: "new", name: "New", isASCII: true))
     )
 
     expectEqual(updated, true, "existing rule should be updated")
@@ -334,7 +334,7 @@ func testUpdatingMissingRuleReturnsFalse() {
 
     let updatedSource = config.updateRule(
         bundleID: "com.example.Missing",
-        inputSource: InputSourceDescriptor(id: "abc", name: "ABC", isASCII: true)
+        selection: .fixed(InputSourceDescriptor(id: "abc", name: "ABC", isASCII: true))
     )
     let updatedPunctuation = config.updateRule(
         bundleID: "com.example.Missing",
@@ -559,7 +559,7 @@ func testKeepCurrentRuleSkipsDefaultAndSurvivesReload() throws {
 
     expectEqual(config.targetInputSource(for: bundleID), TargetInputSource(id: "abc", forceEnglishPunctuation: true),
                 "legacy rule still selects its input source and punctuation")
-    expectEqual(config.updateRule(bundleID: bundleID, inputSource: nil), true, "keep-current mode should be editable")
+    expectEqual(config.updateRule(bundleID: bundleID, selection: .keepCurrent), true, "keep-current mode should be editable")
     expectNil(config.targetInputSource(for: bundleID), "keep-current rule skips the default and applies no punctuation")
     expectEqual(config.targetInputSourceID(for: "com.example.Other"), "pinyin", "unmatched apps still get the default")
 
@@ -572,7 +572,7 @@ func testKeepCurrentRuleSkipsDefaultAndSurvivesReload() throws {
     expectNil(reloaded.targetInputSource(for: bundleID), "reloaded rule should skip the default")
 
     let fixedSource = InputSourceDescriptor(id: "abc", name: "ABC", isASCII: true)
-    expectEqual(reloaded.updateRule(bundleID: bundleID, inputSource: fixedSource), true,
+    expectEqual(reloaded.updateRule(bundleID: bundleID, selection: .fixed(fixedSource)), true,
                 "the rule can return to fixed input")
     expectEqual(reloaded.targetInputSource(for: bundleID), TargetInputSource(id: "abc", forceEnglishPunctuation: true),
                 "fixed input should restore the previous punctuation preference")

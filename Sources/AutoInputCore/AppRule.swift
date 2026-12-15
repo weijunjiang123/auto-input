@@ -1,5 +1,17 @@
 import Foundation
 
+public enum AppInputRuleMode: String, Codable {
+    case fixed
+    case keepCurrent
+    case rememberLast
+}
+
+public enum AppInputRuleSelection {
+    case fixed(InputSourceDescriptor)
+    case keepCurrent
+    case rememberLast
+}
+
 public struct AppInputRule: Codable, Equatable, Identifiable {
     public var id: String { bundleID }
     public var bundleID: String
@@ -7,7 +19,7 @@ public struct AppInputRule: Codable, Equatable, Identifiable {
     public var inputSourceID: String
     public var inputSourceName: String
     public var forceEnglishPunctuation: Bool
-    public var keepsCurrentInputSource: Bool
+    public var mode: AppInputRuleMode
 
     public init(
         bundleID: String,
@@ -15,19 +27,19 @@ public struct AppInputRule: Codable, Equatable, Identifiable {
         inputSourceID: String,
         inputSourceName: String,
         forceEnglishPunctuation: Bool,
-        keepsCurrentInputSource: Bool = false
+        mode: AppInputRuleMode = .fixed
     ) {
         self.bundleID = bundleID
         self.appName = appName
         self.inputSourceID = inputSourceID
         self.inputSourceName = inputSourceName
         self.forceEnglishPunctuation = forceEnglishPunctuation
-        self.keepsCurrentInputSource = keepsCurrentInputSource
+        self.mode = mode
     }
 
     private enum CodingKeys: String, CodingKey {
         case bundleID, appName, inputSourceID, inputSourceName
-        case forceEnglishPunctuation, keepsCurrentInputSource
+        case forceEnglishPunctuation, mode, keepsCurrentInputSource
     }
 
     public init(from decoder: Decoder) throws {
@@ -37,7 +49,23 @@ public struct AppInputRule: Codable, Equatable, Identifiable {
         inputSourceID = try values.decode(String.self, forKey: .inputSourceID)
         inputSourceName = try values.decode(String.self, forKey: .inputSourceName)
         forceEnglishPunctuation = try values.decode(Bool.self, forKey: .forceEnglishPunctuation)
-        keepsCurrentInputSource = try values.decodeIfPresent(Bool.self, forKey: .keepsCurrentInputSource) ?? false
+        if let savedMode = try values.decodeIfPresent(AppInputRuleMode.self, forKey: .mode) {
+            mode = savedMode
+        } else {
+            let keepsCurrent = try values.decodeIfPresent(Bool.self, forKey: .keepsCurrentInputSource) ?? false
+            mode = keepsCurrent ? .keepCurrent : .fixed
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(bundleID, forKey: .bundleID)
+        try values.encode(appName, forKey: .appName)
+        try values.encode(inputSourceID, forKey: .inputSourceID)
+        try values.encode(inputSourceName, forKey: .inputSourceName)
+        try values.encode(forceEnglishPunctuation, forKey: .forceEnglishPunctuation)
+        try values.encode(mode, forKey: .mode)
+        try values.encode(mode == .keepCurrent, forKey: .keepsCurrentInputSource)
     }
 
     public func matchesSearch(_ query: String) -> Bool {
@@ -155,20 +183,23 @@ public struct AutoInputConfig: Codable, Equatable {
         targetInputSource(for: bundleID)?.id
     }
 
-    public func targetInputSource(for bundleID: String?) -> TargetInputSource? {
+    public func targetInputSource(
+        for bundleID: String?,
+        rememberedInputSourceID: String? = nil
+    ) -> TargetInputSource? {
         guard isEnabled else { return nil }
-        guard let bundleID else {
-            return defaultInputSourceID.map {
-                TargetInputSource(id: $0, forceEnglishPunctuation: false)
-            }
-        }
 
-        if let rule = rules.first(where: { $0.bundleID == bundleID }) {
-            guard !rule.keepsCurrentInputSource else { return nil }
-            return TargetInputSource(
-                id: rule.inputSourceID,
-                forceEnglishPunctuation: rule.forceEnglishPunctuation
-            )
+        if let bundleID, let rule = rules.first(where: { $0.bundleID == bundleID }) {
+            switch rule.mode {
+            case .keepCurrent:
+                return nil
+            case .rememberLast:
+                if let rememberedInputSourceID {
+                    return TargetInputSource(id: rememberedInputSourceID, forceEnglishPunctuation: false)
+                }
+            case .fixed:
+                return TargetInputSource(id: rule.inputSourceID, forceEnglishPunctuation: rule.forceEnglishPunctuation)
+            }
         }
 
         return defaultInputSourceID.map {
@@ -185,15 +216,20 @@ public struct AutoInputConfig: Codable, Equatable {
     }
 
     @discardableResult
-    public mutating func updateRule(bundleID: String, inputSource: InputSourceDescriptor?) -> Bool {
+    public mutating func updateRule(bundleID: String, selection: AppInputRuleSelection) -> Bool {
         guard let index = rules.firstIndex(where: { $0.bundleID == bundleID }) else {
             return false
         }
 
-        rules[index].keepsCurrentInputSource = inputSource == nil
-        if let inputSource {
-            rules[index].inputSourceID = inputSource.id
-            rules[index].inputSourceName = inputSource.name
+        switch selection {
+        case .fixed(let source):
+            rules[index].mode = .fixed
+            rules[index].inputSourceID = source.id
+            rules[index].inputSourceName = source.name
+        case .keepCurrent:
+            rules[index].mode = .keepCurrent
+        case .rememberLast:
+            rules[index].mode = .rememberLast
         }
         return true
     }

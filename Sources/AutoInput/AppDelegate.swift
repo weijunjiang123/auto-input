@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updateManager = UpdateManager()
 
     private var config = AutoInputConfig.empty
+    private var inputSourceHistory = ApplicationInputSourceHistory()
     private var inputSources: [InputSourceDescriptor] = []
     private var statusItem: NSStatusItem!
     private var monitor: AppMonitor?
@@ -298,13 +299,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startMonitoring() {
         let monitor = AppMonitor { [weak self] app in
-            self?.applyRule(for: app)
+            self?.handleActivation(app)
         }
         self.monitor = monitor
         monitor.start()
     }
 
     private func startInputSourceChangeMonitoring() {
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(selectedInputSourceDidChange),
+            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(inputSourcesDidChange),
@@ -317,9 +325,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopInputSourceChangeMonitoring() {
         DistributedNotificationCenter.default().removeObserver(
             self,
+            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil
+        )
+        DistributedNotificationCenter.default().removeObserver(
+            self,
             name: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String),
             object: nil
         )
+    }
+
+    @objc private func selectedInputSourceDidChange() {
+        recordCurrentInputSource()
+    }
+
+    private func recordCurrentInputSource() {
+        guard config.isEnabled,
+              let frontmost = NSWorkspace.shared.frontmostApplication,
+              config.rules.contains(where: { $0.bundleID == frontmost.bundleIdentifier && $0.mode == .rememberLast }),
+              let id = inputSourceManager.currentInputSourceID(),
+              inputSources.contains(where: { $0.id == id }),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == frontmost.processIdentifier else { return }
+
+        inputSourceHistory.record(id, frontmostProcessID: frontmost.processIdentifier, config: config)
     }
 
     @objc private func inputSourcesDidChange() {
@@ -328,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshInputSources(showStatus: Bool) {
         inputSources = inputSourceManager.enabledInputSources()
+        inputSourceHistory.discardUnavailableSources(availableIDs: Set(inputSources.map(\.id)))
         settingsWindowController?.reloadInputSources(inputSources)
         refreshStatusMenu()
 
@@ -337,17 +366,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func handleActivation(_ app: NSRunningApplication) {
+        applyRule(for: app)
+        // The next application owns the input source only after its rule has run.
+        inputSourceHistory.activate(bundleID: app.bundleIdentifier, processID: app.processIdentifier)
+        recordCurrentInputSource()
+    }
+
     private func applyRule(for app: NSRunningApplication) {
-        guard let target = config.targetInputSource(for: app.bundleIdentifier) else { return }
-        if inputSourceManager.selectInputSource(
-            id: target.id,
-            forceEnglishPunctuation: target.forceEnglishPunctuation
-        ) {
-            statusMessage = ""
-        } else {
-            statusMessage = "未能切换到输入法：\(target.id)"
-            settingsWindowController?.statusMessage = statusMessage
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+        let rememberedID = inputSourceHistory.inputSourceID(for: app.bundleIdentifier)
+        guard let target = config.targetInputSource(for: app.bundleIdentifier, rememberedInputSourceID: rememberedID) else {
+            return
         }
+        if inputSourceManager.selectInputSource(id: target.id, forceEnglishPunctuation: target.forceEnglishPunctuation) {
+            statusMessage = ""
+            return
+        }
+
+        if target.id == rememberedID {
+            // An input source may disappear before the enabled-sources notification arrives.
+            refreshInputSources(showStatus: false)
+            if inputSourceHistory.inputSourceID(for: app.bundleIdentifier) == nil {
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                      let fallback = config.targetInputSource(for: app.bundleIdentifier) else { return }
+                if fallback.id != target.id, inputSourceManager.selectInputSource(id: fallback.id) {
+                    statusMessage = ""
+                } else {
+                    showInputSourceError(fallback.id)
+                }
+                return
+            }
+        }
+
+        showInputSourceError(target.id)
+    }
+
+    private func showInputSourceError(_ id: String) {
+        statusMessage = "未能切换到输入法：\(id)"
+        settingsWindowController?.statusMessage = statusMessage
     }
 
     private func updateConfig(_ nextConfig: AutoInputConfig) {
@@ -366,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         config = nextConfig
+        inputSourceHistory.discardInactiveRules(in: config)
         applyAppearance()
         applyStatusItemIcon()
         saveConfig()
