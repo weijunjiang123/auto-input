@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "AutoInput 网站规则",
+  "version": "1.0.0",
+  "description": "仅将当前 Chrome 标签页的域名发送给本机 AutoInput。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu978Dlg+faCrXj7UMfy/vlRxl3rtF7Wwomjo2O1hnCJuMk/sxBVkPKgGqRBJT5g/w1uO4WOQTGU4WGRifHNd9PkJs/7LxWQlmMF1D/0DJrgDYXv2CgKsgdd8O7bPSlyq3DaV6yLXQnxpBazfddZdmdLey+lcy3B5MA1nTu6InJSui+JEKfiosCFOB9jh42o6CL0O9TUH4GaGFOLj5OWOYk3fstG7WJIR+1W28H08WeeL6joHX76hi9JGMyfxPabpALJXggWeZCbVBZukVlXcylrioNbJcmYpYyTB1Zkp1z/JHEEKnhPz6gZr0eHRkqi+1Dft1TzFDZxXIcYgl+pyrwIDAQAB",
+  "permissions": [
+    "tabs",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "incognito": "not_allowed"
+}

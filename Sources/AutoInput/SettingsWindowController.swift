@@ -47,6 +47,8 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     private let accentPopup = NSPopUpButton()
     private let densityPopup = NSPopUpButton()
     private let statusIconPopup = NSPopUpButton()
+    private let chromeWebsiteSwitch = AccentSwitchControl()
+    private let chromeRuleCount = SettingsViewFactory.label("", size: 12, color: SettingsStyle.secondaryText)
     private let launchAtLoginSwitch = AccentSwitchControl()
     private let automaticUpdateCheckSwitch = AccentSwitchControl()
     private let automaticUpdateDownloadSwitch = AccentSwitchControl()
@@ -153,6 +155,9 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         enabledSwitch.accentColor = accentColor
         enabledBadge.setEnabled(config.isEnabled)
         updateNavigation(accentColor: accentColor)
+        chromeWebsiteSwitch.isOn = config.chromeWebsiteRulesEnabled
+        chromeWebsiteSwitch.accentColor = accentColor
+        chromeRuleCount.stringValue = "\(config.chromeWebsiteRules.count) 条规则"
         launchAtLoginSwitch.isOn = config.launchAtLogin
         launchAtLoginSwitch.accentColor = accentColor
         automaticUpdateCheckSwitch.accentColor = accentColor
@@ -342,7 +347,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         stack.edgeInsets = NSEdgeInsets(top: 1, left: 1, bottom: 1, right: 1)
         attach(stack, to: scrollView)
 
-        for group in [makeGeneralGroup(), makeInputGroup(), makeAppearanceGroup(), makeUpdateGroup()] {
+        for group in [makeGeneralGroup(), makeChromeWebsiteGroup(), makeInputGroup(), makeAppearanceGroup(), makeUpdateGroup()] {
             stack.addArrangedSubview(group)
             group.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2).isActive = true
         }
@@ -437,6 +442,153 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
                 )
             ]
         )
+    }
+
+    private func makeChromeWebsiteGroup() -> NSView {
+        chromeWebsiteSwitch.target = self
+        chromeWebsiteSwitch.action = #selector(chromeWebsiteSwitchChanged)
+        chromeWebsiteSwitch.setAccessibilityLabel("启用 Chrome 网站规则")
+
+        let setup = NSButton(title: "连接扩展…", target: self, action: #selector(setupChromeExtension))
+        let edit = NSButton(title: "管理规则…", target: self, action: #selector(manageChromeWebsiteRules))
+        let ruleControls = NSStackView(views: [chromeRuleCount, edit])
+        ruleControls.spacing = 8
+
+        return makeSettingsGroup(title: "Chrome 网站规则", rows: [
+            makeSettingRow(symbolName: "globe", title: "按域名切换",
+                           subtitle: "仅在 Google Chrome 前台使用", control: chromeWebsiteSwitch),
+            makeSettingRow(symbolName: "puzzlepiece.extension", title: "本地扩展",
+                           subtitle: "仅向 AutoInput 发送域名", control: setup),
+            makeSettingRow(symbolName: "list.bullet", title: "域名规则",
+                           subtitle: "精确匹配，优先于 Chrome 应用规则", control: ruleControls)
+        ])
+    }
+
+    @objc private func chromeWebsiteSwitchChanged() {
+        config.chromeWebsiteRulesEnabled = chromeWebsiteSwitch.isOn
+        onChange(config)
+    }
+
+    @objc private func setupChromeExtension() {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "连接本机 Chrome 扩展"
+        alert.informativeText = "扩展需要读取当前标签页的网址来提取域名，并通过 Chrome 的本机消息权限发送给 AutoInput。它不会发送路径、查询参数、网页内容或浏览历史。\n\n继续后，在 Chrome 打开 chrome://extensions，启用开发者模式，选择「加载已解压的扩展程序」，并选取 Finder 中显示的 Chrome 文件夹。"
+        alert.addButton(withTitle: "准备连接并显示文件夹")
+        alert.addButton(withTitle: "取消")
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            do {
+                let folder = try ChromeWebsiteBridge.installHost()
+                NSWorkspace.shared.activateFileViewerSelecting([folder])
+            } catch {
+                self.presentChromeWebsiteError("请从已安装的 AutoInput.app 设置连接。\n\(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc private func manageChromeWebsiteRules() {
+        guard let window else { return }
+        guard !config.chromeWebsiteRules.isEmpty else {
+            editChromeWebsiteRule(at: nil)
+            return
+        }
+        let selector = NSPopUpButton()
+        selector.addItems(withTitles: config.chromeWebsiteRules.map { "\($0.domain) · \($0.inputSourceName)" })
+        selector.frame.size.width = 310
+        selector.setAccessibilityLabel("网站规则")
+        let alert = NSAlert()
+        alert.messageText = "Chrome 域名规则"
+        alert.informativeText = "域名独立匹配，例如 github.com 和 www.github.com 可设置不同的输入法。"
+        alert.accessoryView = selector
+        alert.addButton(withTitle: "编辑")
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "添加")
+        alert.addButton(withTitle: "删除").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            switch response {
+            case .alertFirstButtonReturn:
+                self.editChromeWebsiteRule(at: selector.indexOfSelectedItem)
+            case .alertThirdButtonReturn:
+                self.editChromeWebsiteRule(at: nil)
+            case .init(rawValue: NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1):
+                guard self.config.chromeWebsiteRules.indices.contains(selector.indexOfSelectedItem) else { return }
+                self.config.chromeWebsiteRules.remove(at: selector.indexOfSelectedItem)
+                self.onChange(self.config)
+            default:
+                break
+            }
+        }
+    }
+
+    private func editChromeWebsiteRule(at index: Int?) {
+        guard let window else { return }
+        guard !inputSources.isEmpty else {
+            presentChromeWebsiteError("请先在 macOS 设置中添加输入法，再刷新输入法列表。")
+            return
+        }
+        let existing = index.flatMap { config.chromeWebsiteRules.indices.contains($0) ? config.chromeWebsiteRules[$0] : nil }
+        let field = NSTextField(string: existing?.domain ?? "")
+        field.placeholderString = "github.com"
+        field.setAccessibilityLabel("域名")
+        let picker = NSPopUpButton()
+        picker.setAccessibilityLabel("输入法")
+        let available = inputSources
+        for source in available { picker.addItem(withTitle: source.name) }
+        if let existing {
+            if let sourceIndex = available.firstIndex(where: { $0.id == existing.inputSourceID }) {
+                picker.selectItem(at: sourceIndex)
+            } else {
+                picker.addItem(withTitle: "\(existing.inputSourceName)（不可用）")
+                picker.selectItem(at: available.count)
+            }
+        }
+        let stack = NSStackView(views: [field, picker])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        field.widthAnchor.constraint(equalToConstant: 310).isActive = true
+        picker.widthAnchor.constraint(equalToConstant: 310).isActive = true
+        stack.frame.size = stack.fittingSize
+        let alert = NSAlert()
+        alert.messageText = existing == nil ? "添加域名规则" : "编辑域名规则"
+        alert.informativeText = "输入域名和目标输入法。国际化域名使用其 ASCII 形式。"
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            let picked = available.indices.contains(picker.indexOfSelectedItem) ? available[picker.indexOfSelectedItem] : nil
+            guard let sourceID = picked?.id ?? existing?.inputSourceID,
+                  let sourceName = picked?.name ?? existing?.inputSourceName,
+                  let rule = WebsiteInputRule(domain: field.stringValue, inputSourceID: sourceID, inputSourceName: sourceName) else {
+                self.presentChromeWebsiteError("请输入有效域名，例如 github.com。不要包含网址协议、端口或路径。")
+                return
+            }
+            guard !self.config.chromeWebsiteRules.enumerated().contains(where: {
+                $0.offset != index && $0.element.domain == rule.domain
+            }) else {
+                self.presentChromeWebsiteError("这个域名已有规则。请在列表中选择该规则进行编辑。")
+                return
+            }
+            if let index, self.config.chromeWebsiteRules.indices.contains(index) {
+                self.config.chromeWebsiteRules[index] = rule
+            } else {
+                self.config.chromeWebsiteRules.append(rule)
+            }
+            self.onChange(self.config)
+        }
+    }
+
+    private func presentChromeWebsiteError(_ text: String) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "无法完成网站规则操作"
+        alert.informativeText = text
+        alert.addButton(withTitle: "好")
+        alert.beginSheetModal(for: window)
     }
 
     private func makeInputGroup() -> NSView {
