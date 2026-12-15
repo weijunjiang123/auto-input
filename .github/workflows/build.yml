@@ -51,6 +51,33 @@ jobs:
           plutil -lint dist/AutoInput.app/Contents/Info.plist
           codesign --verify --deep --strict dist/AutoInput.app
 
+      - name: Capture actual AppKit rules window
+        run: |
+          mkdir -p screenshots "$HOME/Library/Application Support/AutoInput"
+          for appearance in light dark; do
+            cat > "$HOME/Library/Application Support/AutoInput/config.json" <<EOF
+          {
+            "appearanceMode": "$appearance",
+            "hasOpenedSettings": false,
+            "defaultInputSourceID": "com.apple.keylayout.ABC",
+            "defaultInputSourceName": "ABC",
+            "rules": [
+              {"bundleID":"com.example.Remote","appName":"远程桌面","inputSourceID":"com.apple.keylayout.ABC","inputSourceName":"ABC","forceEnglishPunctuation":false,"keepsCurrentInputSource":true},
+              {"bundleID":"com.apple.Terminal","appName":"终端","inputSourceID":"com.apple.keylayout.ABC","inputSourceName":"ABC","forceEnglishPunctuation":false}
+            ]
+          }
+          EOF
+            AUTOINPUT_SCREENSHOT="$PWD/screenshots/issue-12-$appearance.png" dist/AutoInput.app/Contents/MacOS/AutoInput
+            test -s "screenshots/issue-12-$appearance.png"
+          done
+
+      - name: Upload issue 12 screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue-12-macOS-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+
       - name: Create artifact zip
         run: ditto -c -k --keepParent dist/AutoInput.app dist/AutoInput.app.zip
 
