@@ -75,6 +75,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inputSources: inputSources,
             getConfig: { [weak self] in self?.config ?? .empty },
             onChange: { [weak self] nextConfig in self?.updateConfig(nextConfig) },
+            onImportRules: { [weak self] nextConfig in
+                guard let self else { throw CocoaError(.userCancelled) }
+                try self.configStore.save(nextConfig)
+                self.installConfig(nextConfig, save: false)
+            },
             runningApplications: { [weak self] in self?.runningApplicationCandidates() ?? [] },
             onAddRunningApplication: { [weak self] application in self?.addRunningApplicationRule(application) },
             onAddApplication: { [weak self] appURL in self?.addApplicationRule(at: appURL) },
@@ -493,12 +498,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        installConfig(nextConfig, save: true)
+    }
+
+    private func installConfig(_ nextConfig: AutoInputConfig, save: Bool) {
         config = nextConfig
         updateChromeBridge()
         inputSourceHistory.discardInactiveRules(in: config)
         applyAppearance()
         applyStatusItemIcon()
-        saveConfig()
+        if save { saveConfig() }
         refreshStatusMenu()
         settingsWindowController?.reload(config: config)
     }
