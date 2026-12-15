@@ -31,8 +31,10 @@ final class ChromeWebsiteBridge {
             nil, Self.portName, { _, _, data, info in
                 guard let data, let info else { return nil }
                 let payload = data as Data
+                let contextAddress = UInt(bitPattern: info)
                 let received = MainActor.assumeIsolated {
-                    let bridge = Unmanaged<ChromeWebsiteBridge>.fromOpaque(info).takeUnretainedValue()
+                    guard let context = UnsafeRawPointer(bitPattern: contextAddress) else { return false }
+                    let bridge = Unmanaged<ChromeWebsiteBridge>.fromOpaque(context).takeUnretainedValue()
                     guard let event = ChromeWebsiteBridge.decode(payload) else { return false }
                     bridge.onEvent(event)
                     return true
@@ -83,7 +85,8 @@ final class ChromeWebsiteBridge {
         let delivered: Bool
         if let remote = CFMessagePortCreateRemote(nil, portName) {
             var reply: Unmanaged<CFData>?
-            let status = CFMessagePortSendRequest(remote, 1, data as CFData, 0.1, 0.3, .defaultMode, &reply)
+            let replyMode = RunLoop.Mode.default.rawValue as CFString
+            let status = CFMessagePortSendRequest(remote, 1, data as CFData, 0.1, 0.3, replyMode, &reply)
             let acknowledged = reply?.takeRetainedValue()
             delivered = status == kCFMessagePortSuccess && acknowledged != nil
         } else {
