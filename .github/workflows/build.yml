@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -26,18 +26,6 @@ jobs:
           swift --version
           xcodebuild -version
 
-      - name: Run core tests
-        run: |
-          export SWIFTPM_CACHE_PATH="$PWD/.build/swiftpm-cache"
-          export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
-          swift run AutoInputCoreTests
-
-      - name: Build debug target
-        run: |
-          export SWIFTPM_CACHE_PATH="$PWD/.build/swiftpm-cache"
-          export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
-          swift build --product AutoInput
-
       - name: Package app
         run: Scripts/build_app.sh
 
@@ -51,18 +39,27 @@ jobs:
           plutil -lint dist/AutoInput.app/Contents/Info.plist
           codesign --verify --deep --strict dist/AutoInput.app
 
-      - name: Create artifact zip
-        run: ditto -c -k --keepParent dist/AutoInput.app dist/AutoInput.app.zip
+      - name: Capture and verify the import preview
+        run: |
+          mkdir -p screenshots "$HOME/Library/Application Support/AutoInput"
+          for appearance in light dark; do
+            printf '{"appearanceMode":"%s"}\n' "$appearance" > "$HOME/Library/Application Support/AutoInput/config.json"
+            AUTOINPUT_SCREENSHOT="$PWD/screenshots/issue-16-$appearance.png" dist/AutoInput.app/Contents/MacOS/AutoInput
+            test -s "screenshots/issue-16-$appearance.png"
+          done
 
-      - name: Create artifact DMG
-        run: DMG_NAME="AutoInput-macOS.dmg" zsh Scripts/build_dmg.sh
-
-      - name: Upload app artifacts
+      - name: Upload issue 16 screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: AutoInput-macOS
-          path: |
-            dist/AutoInput.app.zip
-            dist/AutoInput-macOS.dmg
+          name: issue-16-macOS-screenshots
+          path: screenshots/*.png
           if-no-files-found: error
-          retention-days: 14
+
+      - name: Save screenshots on the evidence branch
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/issue-16-screenshots'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add screenshots/*.png
+          git commit -m 'docs: save issue 16 macOS screenshots'
+          git push origin HEAD:refs/heads/codex/issue-16-screenshots

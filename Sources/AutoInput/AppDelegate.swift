@@ -26,6 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var globalDismissMonitor: Any?
     private var statusMessage = ""
 
+    func openImportPreviewForCapture(_ archive: ApplicationRuleArchive) {
+        openSettings(nil)
+        settingsWindowController?.previewRuleImport(archive)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         loadConfig()
