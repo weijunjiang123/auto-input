@@ -30,21 +30,24 @@ final class ChromeWebsiteBridge {
         guard let port = CFMessagePortCreateLocal(
             nil, Self.portName, { _, _, data, info in
                 guard let data, let info else { return nil }
-                MainActor.assumeIsolated {
+                let payload = data as Data
+                let received = MainActor.assumeIsolated {
                     let bridge = Unmanaged<ChromeWebsiteBridge>.fromOpaque(info).takeUnretainedValue()
-                    if let event = ChromeWebsiteBridge.decode(data as Data) { bridge.onEvent(event) }
+                    guard let event = ChromeWebsiteBridge.decode(payload) else { return false }
+                    bridge.onEvent(event)
+                    return true
                 }
-                return nil
+                return received ? Unmanaged.passRetained(Data([1]) as CFData) : nil
             }, &context, nil
         ), let source = CFMessagePortCreateRunLoopSource(nil, port, 0) else { return false }
         self.port = port
         self.source = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         return true
     }
 
     func stop() {
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes) }
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let port { CFMessagePortInvalidate(port) }
         source = nil
         port = nil
@@ -79,7 +82,10 @@ final class ChromeWebsiteBridge {
         guard (1...1024).contains(size), let data = readExactly(size), decode(data) != nil else { return false }
         let delivered: Bool
         if let remote = CFMessagePortCreateRemote(nil, portName) {
-            delivered = CFMessagePortSendRequest(remote, 1, data as CFData, 0.1, 0, nil, nil) == kCFMessagePortSuccess
+            var reply: Unmanaged<CFData>?
+            let status = CFMessagePortSendRequest(remote, 1, data as CFData, 0.1, 0.3, .defaultMode, &reply)
+            let acknowledged = reply?.takeRetainedValue()
+            delivered = status == kCFMessagePortSuccess && acknowledged != nil
         } else {
             delivered = false
         }
