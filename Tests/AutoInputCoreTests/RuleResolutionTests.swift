@@ -541,3 +541,44 @@ func testRunningApplicationCandidatesSortByNameThenBundleID() {
         "com.example.ZedB"
     ], "candidates should sort by display name then bundle id")
 }
+
+func testKeepCurrentRuleSkipsDefaultAndSurvivesReload() throws {
+    let legacyRule = Data("""
+        {"bundleID":"com.example.Remote","appName":"远程桌面","inputSourceID":"abc",
+         "inputSourceName":"ABC","forceEnglishPunctuation":true}
+        """.utf8)
+    let rule = try JSONDecoder().decode(AppInputRule.self, from: legacyRule)
+    let bundleID = rule.bundleID
+    var config = AutoInputConfig(
+        defaultInputSourceID: "pinyin",
+        defaultInputSourceName: "简体拼音",
+        isEnabled: true,
+        hasOpenedSettings: false,
+        rules: [rule]
+    )
+
+    expectEqual(config.targetInputSource(for: bundleID), TargetInputSource(id: "abc", forceEnglishPunctuation: true),
+                "legacy rule still selects its input source and punctuation")
+    expectEqual(config.updateRule(bundleID: bundleID, inputSource: nil), true, "keep-current mode should be editable")
+    expectNil(config.targetInputSource(for: bundleID), "keep-current rule skips the default and applies no punctuation")
+    expectEqual(config.targetInputSourceID(for: "com.example.Other"), "pinyin", "unmatched apps still get the default")
+
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = ConfigStore(configDirectory: directory)
+    try store.save(config)
+    var reloaded = try store.load()
+    expectEqual(reloaded, config, "keep-current preference should round-trip")
+    expectNil(reloaded.targetInputSource(for: bundleID), "reloaded rule should skip the default")
+
+    let fixedSource = InputSourceDescriptor(id: "abc", name: "ABC", isASCII: true)
+    expectEqual(reloaded.updateRule(bundleID: bundleID, inputSource: fixedSource), true,
+                "the rule can return to fixed input")
+    expectEqual(reloaded.targetInputSource(for: bundleID), TargetInputSource(id: "abc", forceEnglishPunctuation: true),
+                "fixed input should restore the previous punctuation preference")
+    reloaded.removeRule(bundleID: bundleID)
+    expectEqual(reloaded.targetInputSourceID(for: bundleID), "pinyin", "deleting the rule restores the default")
+
+    config.setDefaultInputSource(nil)
+    expectNil(config.targetInputSource(for: bundleID), "keep-current mode works without a default")
+}

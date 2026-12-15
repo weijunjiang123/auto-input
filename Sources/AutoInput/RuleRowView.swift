@@ -14,8 +14,9 @@ final class RuleRowView: NSView {
     private let inputSources: [InputSourceDescriptor]
     private let accentColor: NSColor
     private let onSelect: () -> Void
-    private let onInputSourceChange: (InputSourceDescriptor) -> Void
+    private let onInputSourceChange: (InputSourceDescriptor?) -> Void
     private let onPunctuationChange: (Bool) -> Void
+    private let keepCurrentItem = NSMenuItem(title: "保持当前输入法", action: nil, keyEquivalent: "")
     private var isSelected = false
 
     var bundleID: String { rule.bundleID }
@@ -27,7 +28,7 @@ final class RuleRowView: NSView {
         density: AppInterfaceDensity,
         accentColor: AppAccentColor,
         onSelect: @escaping () -> Void,
-        onInputSourceChange: @escaping (InputSourceDescriptor) -> Void,
+        onInputSourceChange: @escaping (InputSourceDescriptor?) -> Void,
         onPunctuationChange: @escaping (Bool) -> Void
     ) {
         self.rule = rule
@@ -112,6 +113,7 @@ final class RuleRowView: NSView {
         let popup = makeInputSourcePopup()
         let punctuation = AccentSwitchControl(size: .small)
         punctuation.isOn = rule.forceEnglishPunctuation
+        punctuation.isEnabled = !rule.keepsCurrentInputSource
         punctuation.accentColor = accentColor
         punctuation.target = self
         punctuation.action = #selector(punctuationChanged(_:))
@@ -142,12 +144,16 @@ final class RuleRowView: NSView {
     private func makeInputSourcePopup() -> NSPopUpButton {
         let popup = NSPopUpButton()
         popup.controlSize = .small
+        keepCurrentItem.toolTip = "跳过默认输入法，保留当前输入法和标点"
+        popup.menu?.addItem(keepCurrentItem)
         for source in inputSources {
             let item = NSMenuItem(title: source.name, action: nil, keyEquivalent: "")
             item.representedObject = source.id
             popup.menu?.addItem(item)
         }
-        if let item = popup.itemArray.first(where: { $0.representedObject as? String == rule.inputSourceID }) {
+        if rule.keepsCurrentInputSource {
+            popup.select(keepCurrentItem)
+        } else if let item = popup.itemArray.first(where: { $0.representedObject as? String == rule.inputSourceID }) {
             popup.select(item)
         } else {
             let item = NSMenuItem(title: "\(rule.inputSourceName)（不可用）", action: nil, keyEquivalent: "")
@@ -156,16 +162,19 @@ final class RuleRowView: NSView {
         }
         popup.target = self
         popup.action = #selector(inputSourceChanged(_:))
-        popup.toolTip = "为 \(rule.appName) 选择输入法"
+        popup.toolTip = "为 \(rule.appName) 选择输入法。「保持当前输入法」会跳过默认输入法。"
         popup.setAccessibilityLabel("\(rule.appName)的输入法")
-        popup.isEnabled = !inputSources.isEmpty
         return popup
     }
 
     @objc private func inputSourceChanged(_ sender: NSPopUpButton) {
-        guard let id = sender.selectedItem?.representedObject as? String,
-              let source = inputSources.first(where: { $0.id == id }) else { return }
-        onInputSourceChange(source)
+        guard let item = sender.selectedItem else { return }
+        if let id = item.representedObject as? String {
+            guard let source = inputSources.first(where: { $0.id == id }) else { return }
+            onInputSourceChange(source)
+        } else if item === keepCurrentItem {
+            onInputSourceChange(nil)
+        }
     }
 
     @objc private func punctuationChanged(_ sender: AccentSwitchControl) {

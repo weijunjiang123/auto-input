@@ -767,7 +767,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         checkForUpdatesButton?.isEnabled = state.canCheckForUpdates
     }
 
-    private func updateRule(_ bundleID: String, source: InputSourceDescriptor) {
+    private func updateRule(_ bundleID: String, source: InputSourceDescriptor?) {
         guard config.updateRule(bundleID: bundleID, inputSource: source) else { return }
         onChange(config)
         reload(config: config)

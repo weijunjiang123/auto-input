@@ -7,19 +7,37 @@ public struct AppInputRule: Codable, Equatable, Identifiable {
     public var inputSourceID: String
     public var inputSourceName: String
     public var forceEnglishPunctuation: Bool
+    public var keepsCurrentInputSource: Bool
 
     public init(
         bundleID: String,
         appName: String,
         inputSourceID: String,
         inputSourceName: String,
-        forceEnglishPunctuation: Bool
+        forceEnglishPunctuation: Bool,
+        keepsCurrentInputSource: Bool = false
     ) {
         self.bundleID = bundleID
         self.appName = appName
         self.inputSourceID = inputSourceID
         self.inputSourceName = inputSourceName
         self.forceEnglishPunctuation = forceEnglishPunctuation
+        self.keepsCurrentInputSource = keepsCurrentInputSource
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case bundleID, appName, inputSourceID, inputSourceName
+        case forceEnglishPunctuation, keepsCurrentInputSource
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        bundleID = try values.decode(String.self, forKey: .bundleID)
+        appName = try values.decode(String.self, forKey: .appName)
+        inputSourceID = try values.decode(String.self, forKey: .inputSourceID)
+        inputSourceName = try values.decode(String.self, forKey: .inputSourceName)
+        forceEnglishPunctuation = try values.decode(Bool.self, forKey: .forceEnglishPunctuation)
+        keepsCurrentInputSource = try values.decodeIfPresent(Bool.self, forKey: .keepsCurrentInputSource) ?? false
     }
 
     public func matchesSearch(_ query: String) -> Bool {
@@ -146,6 +164,7 @@ public struct AutoInputConfig: Codable, Equatable {
         }
 
         if let rule = rules.first(where: { $0.bundleID == bundleID }) {
+            guard !rule.keepsCurrentInputSource else { return nil }
             return TargetInputSource(
                 id: rule.inputSourceID,
                 forceEnglishPunctuation: rule.forceEnglishPunctuation
@@ -166,13 +185,16 @@ public struct AutoInputConfig: Codable, Equatable {
     }
 
     @discardableResult
-    public mutating func updateRule(bundleID: String, inputSource: InputSourceDescriptor) -> Bool {
+    public mutating func updateRule(bundleID: String, inputSource: InputSourceDescriptor?) -> Bool {
         guard let index = rules.firstIndex(where: { $0.bundleID == bundleID }) else {
             return false
         }
 
-        rules[index].inputSourceID = inputSource.id
-        rules[index].inputSourceName = inputSource.name
+        rules[index].keepsCurrentInputSource = inputSource == nil
+        if let inputSource {
+            rules[index].inputSourceID = inputSource.id
+            rules[index].inputSourceName = inputSource.name
+        }
         return true
     }
 
