@@ -15,6 +15,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     private var inputSources: [InputSourceDescriptor]
     private let getConfig: () -> AutoInputConfig
     private let onChange: (AutoInputConfig) -> Void
+    private let onImportRules: (AutoInputConfig) throws -> Void
     private let runningApplications: () -> [RunningApplicationCandidate]
     private let onAddRunningApplication: (RunningApplicationCandidate) -> Void
     private let onAddApplication: (URL) -> Void
@@ -81,6 +82,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         inputSources: [InputSourceDescriptor],
         getConfig: @escaping () -> AutoInputConfig,
         onChange: @escaping (AutoInputConfig) -> Void,
+        onImportRules: @escaping (AutoInputConfig) throws -> Void,
         runningApplications: @escaping () -> [RunningApplicationCandidate],
         onAddRunningApplication: @escaping (RunningApplicationCandidate) -> Void,
         onAddApplication: @escaping (URL) -> Void,
@@ -93,6 +95,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         self.inputSources = inputSources
         self.getConfig = getConfig
         self.onChange = onChange
+        self.onImportRules = onImportRules
         self.runningApplications = runningApplications
         self.onAddRunningApplication = onAddRunningApplication
         self.onAddApplication = onAddApplication
@@ -605,6 +608,13 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
             accentColor: Style.accentColor(for: config.accentColor)
         )
 
+        let importButton = NSButton(title: "导入…", target: self, action: #selector(importRules))
+        let exportButton = NSButton(title: "导出…", target: self, action: #selector(exportRules))
+        importButton.setAccessibilityLabel("导入应用规则")
+        exportButton.setAccessibilityLabel("导出应用规则")
+        let transfer = NSStackView(views: [importButton, exportButton])
+        transfer.spacing = 8
+
         return makeSettingsGroup(
             title: "输入法",
             rows: [
@@ -619,9 +629,99 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
                     title: "刷新输入法列表",
                     subtitle: "系统输入法变化后手动同步",
                     control: refreshButton
+                ),
+                makeSettingRow(
+                    symbolName: "arrow.left.arrow.right",
+                    title: "迁移应用规则",
+                    subtitle: "导入前预览变更，可保留本机规则",
+                    control: transfer
                 )
             ]
         )
+    }
+
+    @objc private func exportRules() {
+        guard let window else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "AutoInput-规则.json"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            do {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                let data = try encoder.encode(ApplicationRuleArchive(config: self.getConfig()))
+                guard data.count <= ApplicationRuleArchive.maximumBytes else {
+                    throw ApplicationRuleArchive.ArchiveError.fileTooLarge
+                }
+                try data.write(to: url, options: .atomic)
+            } catch {
+                self.showTransferMessage("未能导出规则", detail: error.localizedDescription)
+            }
+        }
+    }
+
+    @objc private func importRules() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            do {
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                let data = try file.read(upToCount: ApplicationRuleArchive.maximumBytes + 1) ?? Data()
+                self.previewRuleImport(try ApplicationRuleArchive.read(data))
+            } catch {
+                self.showTransferMessage("无法读取规则文件", detail: error.localizedDescription)
+            }
+        }
+    }
+
+    func previewRuleImport(_ archive: ApplicationRuleArchive) {
+        guard let window else { return }
+        let plan = ApplicationRuleImportPlan(archive: archive, local: getConfig(), sources: inputSources)
+        guard !plan.entries.isEmpty else {
+            showTransferMessage("没有规则需要导入", detail: "文件里的规则已在本机，或文件没有应用规则和默认输入法。")
+            return
+        }
+
+        let preview = ApplicationRuleImportView(plan: plan, sources: inputSources)
+        let alert = NSAlert()
+        alert.messageText = "预览应用规则导入"
+        let conflicts = plan.entries.filter(\.hasConflict).count
+        let missing = plan.entries.filter(\.missingSource).count
+        alert.informativeText = "\(plan.entries.count - conflicts) 项新增，\(conflicts) 项冲突，\(missing) 项缺少输入法。冲突默认保留本机，缺少输入法的项目可重新指定或跳过。"
+        alert.accessoryView = preview.view
+        alert.addButton(withTitle: "导入选定规则")
+        alert.addButton(withTitle: "取消")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let local = self.getConfig()
+            guard let merged = plan.merge(into: local, sources: self.inputSources, choices: preview.choices) else {
+                self.showTransferMessage("本机规则或输入法已变化", detail: "请重新打开文件查看最新预览。")
+                return
+            }
+            guard merged != local else {
+                self.showTransferMessage("没有规则需要导入", detail: "本次选择没有修改任何规则。")
+                return
+            }
+            do {
+                try self.onImportRules(merged)
+            } catch {
+                self.showTransferMessage("无法保存导入的规则", detail: error.localizedDescription)
+            }
+        }
+    }
+
+    private func showTransferMessage(_ title: String, detail: String) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: "好")
+        alert.beginSheetModal(for: window)
     }
 
     private func makeUpdateGroup() -> NSView {
