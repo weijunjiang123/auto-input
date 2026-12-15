@@ -11,6 +11,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updateManager = UpdateManager()
 
     private var config = AutoInputConfig.empty
+    private lazy var chromeBridge = ChromeWebsiteBridge { [weak self] event in
+        self?.receiveChromeWebsite(event)
+    }
+    private var chromeWebsite: ChromeWebsiteEvent?
+    private var chromeActivationTask: Task<Void, Never>?
     private var inputSourceHistory = ApplicationInputSourceHistory()
     private var inputSources: [InputSourceDescriptor] = []
     private var statusItem: NSStatusItem!
@@ -30,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         updateManager.startIfConfigured()
         startInputSourceChangeMonitoring()
+        updateChromeBridge()
         startMonitoring()
 
         if !config.hasOpenedSettings {
@@ -43,6 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         closeStatusPopovers()
         stopInputSourceChangeMonitoring()
         monitor?.stop()
+        chromeActivationTask?.cancel()
+        chromeBridge.stop()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -292,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setServiceEnabled(_ enabled: Bool) {
         guard config.isEnabled != enabled else { return }
         config.isEnabled = enabled
+        updateChromeBridge()
         saveConfig()
         refreshStatusMenu()
         settingsWindowController?.reload(config: config)
@@ -342,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func recordCurrentInputSource() {
         guard config.isEnabled,
               let frontmost = NSWorkspace.shared.frontmostApplication,
+              websiteTarget(for: frontmost) == nil,
               config.rules.contains(where: { $0.bundleID == frontmost.bundleIdentifier && $0.mode == .rememberLast }),
               let id = inputSourceManager.currentInputSourceID(),
               inputSources.contains(where: { $0.id == id }),
@@ -366,15 +376,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func updateChromeBridge() {
+        if config.isEnabled, config.chromeWebsiteRulesEnabled, !config.chromeWebsiteRules.isEmpty {
+            if !chromeBridge.start() {
+                statusMessage = "无法启动 Chrome 网站规则连接，仍使用应用规则。"
+            }
+        } else {
+            chromeActivationTask?.cancel()
+            chromeActivationTask = nil
+            chromeWebsite = nil
+            chromeBridge.stop()
+        }
+    }
+
+    private func receiveChromeWebsite(_ event: ChromeWebsiteEvent) {
+        let age = Date().timeIntervalSince1970 * 1000 - event.sampledAt
+        guard config.isEnabled, config.chromeWebsiteRulesEnabled, (0...1500).contains(age),
+              let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == AutoInputConfig.chromeBundleID else { return }
+        if let current = chromeWebsite, event.sampledAt <= current.sampledAt { return }
+
+        let shouldApply = chromeWebsite == nil || chromeWebsite?.domain != event.domain
+        chromeWebsite = event
+        chromeActivationTask?.cancel()
+        chromeActivationTask = nil
+        if shouldApply { applyActivationRule(for: app) }
+    }
+
     private func handleActivation(_ app: NSRunningApplication) {
+        chromeActivationTask?.cancel()
+        chromeActivationTask = nil
+        guard app.bundleIdentifier == AutoInputConfig.chromeBundleID,
+              config.isEnabled, config.chromeWebsiteRulesEnabled, !config.chromeWebsiteRules.isEmpty else {
+            chromeWebsite = nil
+            applyActivationRule(for: app)
+            return
+        }
+
+        if chromeWebsite != nil {
+            // Chrome's focus event already arrived and handled this activation.
+            return
+        }
+
+        chromeActivationTask = Task { @MainActor [weak self] in
+            // Give Chrome's focus event time to arrive before using the application fallback.
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard let self, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+            self.chromeActivationTask = nil
+            self.applyActivationRule(for: app)
+        }
+    }
+
+    private func applyActivationRule(for app: NSRunningApplication) {
         applyRule(for: app)
-        // The next application owns the input source only after its rule has run.
         inputSourceHistory.activate(bundleID: app.bundleIdentifier, processID: app.processIdentifier)
         recordCurrentInputSource()
     }
 
+    private func websiteTarget(for app: NSRunningApplication) -> TargetInputSource? {
+        guard let target = config.websiteTarget(for: chromeWebsite?.domain, bundleID: app.bundleIdentifier),
+              inputSources.contains(where: { $0.id == target.id }) else { return nil }
+        return target
+    }
+
     private func applyRule(for app: NSRunningApplication) {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+        if let target = websiteTarget(for: app), inputSourceManager.selectInputSource(id: target.id) {
+            statusMessage = ""
+            return
+        }
+
         let rememberedID = inputSourceHistory.inputSourceID(for: app.bundleIdentifier)
         guard let target = config.targetInputSource(for: app.bundleIdentifier, rememberedInputSourceID: rememberedID) else {
             return
@@ -423,6 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         config = nextConfig
+        updateChromeBridge()
         inputSourceHistory.discardInactiveRules(in: config)
         applyAppearance()
         applyStatusItemIcon()

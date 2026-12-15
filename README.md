@@ -43,6 +43,14 @@
 
 规则保存在本机的 `~/Library/Application Support/AutoInput/config.json`。
 
+## Chrome 网站规则
+
+1. 在 AutoInput「设置」→「Chrome 网站规则」点「连接扩展…」，按提示准备本机连接。
+2. 在 Google Chrome 打开 `chrome://extensions`，打开开发者模式，选择「加载已解压的扩展程序」，载入 Finder 中显示的 Chrome 文件夹。
+3. 回到 AutoInput，添加域名并选择输入法，再开启「按域名切换」。域名按精确匹配，`github.com` 与 `www.github.com` 可分别设规则。
+
+匹配的网站规则优先于 Chrome 应用规则。无匹配项、扩展未连接或目标输入法不可用时，沿用原有应用规则和全局默认值。仅支持 Google Chrome 的普通窗口。扩展使用 Chrome 的标签页权限读取当前页面地址，在扩展内提取域名后通过本机消息发给 AutoInput。AutoInput 不接收完整网址，也不保存访问记录。可随时关闭此开关或从 Chrome 移除扩展。移动 AutoInput.app 后，重新点击「连接扩展…」更新本机路径。
+
 ## 源码构建
 
 从源码构建需要 Swift 6 和 Xcode Command Line Tools。

@@ -113,6 +113,8 @@ public struct AutoInputConfig: Codable, Equatable {
     public var interfaceDensity: AppInterfaceDensity
     public var statusBarIcon: AppStatusBarIcon
     public var rules: [AppInputRule]
+    public var chromeWebsiteRulesEnabled: Bool
+    public var chromeWebsiteRules: [WebsiteInputRule]
 
     public init(
         schemaVersion: Int = 1,
@@ -125,7 +127,9 @@ public struct AutoInputConfig: Codable, Equatable {
         accentColor: AppAccentColor = .system,
         interfaceDensity: AppInterfaceDensity = .comfortable,
         statusBarIcon: AppStatusBarIcon = .keyboard,
-        rules: [AppInputRule]
+        rules: [AppInputRule],
+        chromeWebsiteRulesEnabled: Bool = false,
+        chromeWebsiteRules: [WebsiteInputRule] = []
     ) {
         self.schemaVersion = schemaVersion
         self.defaultInputSourceID = defaultInputSourceID
@@ -138,6 +142,8 @@ public struct AutoInputConfig: Codable, Equatable {
         self.interfaceDensity = interfaceDensity
         self.statusBarIcon = statusBarIcon
         self.rules = rules
+        self.chromeWebsiteRulesEnabled = chromeWebsiteRulesEnabled
+        self.chromeWebsiteRules = chromeWebsiteRules
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -152,6 +158,8 @@ public struct AutoInputConfig: Codable, Equatable {
         case interfaceDensity
         case statusBarIcon
         case rules
+        case chromeWebsiteRulesEnabled
+        case chromeWebsiteRules
     }
 
     public init(from decoder: Decoder) throws {
@@ -167,6 +175,8 @@ public struct AutoInputConfig: Codable, Equatable {
         interfaceDensity = try container.decodeIfPresent(AppInterfaceDensity.self, forKey: .interfaceDensity) ?? .comfortable
         statusBarIcon = try container.decodeIfPresent(AppStatusBarIcon.self, forKey: .statusBarIcon) ?? .keyboard
         rules = try container.decodeIfPresent([AppInputRule].self, forKey: .rules) ?? []
+        chromeWebsiteRulesEnabled = try container.decodeIfPresent(Bool.self, forKey: .chromeWebsiteRulesEnabled) ?? false
+        chromeWebsiteRules = try container.decodeIfPresent([WebsiteInputRule].self, forKey: .chromeWebsiteRules) ?? []
     }
 
     public static var empty: AutoInputConfig {

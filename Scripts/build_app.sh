@@ -30,6 +30,10 @@ mkdir -p "$MACOS_DIR" "$FRAMEWORKS_DIR" "$RESOURCES_DIR"
 
 cp "$BUILD_DIR/$APP_NAME" "$MACOS_DIR/$APP_NAME"
 chmod +x "$MACOS_DIR/$APP_NAME"
+mkdir -p "$RESOURCES_DIR/Chrome"
+cp "$ROOT_DIR/Integrations/Chrome/manifest.json" "$ROOT_DIR/Integrations/Chrome/background.js" "$RESOURCES_DIR/Chrome/"
+cp "$ROOT_DIR/Integrations/Chrome/chrome-host" "$RESOURCES_DIR/chrome-host"
+chmod +x "$RESOURCES_DIR/chrome-host"
 
 SPARKLE_FRAMEWORK="$BUILD_DIR/Sparkle.framework"
 if [[ ! -d "$SPARKLE_FRAMEWORK" ]]; then
