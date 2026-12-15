@@ -30,12 +30,14 @@ final class ChromeWebsiteBridge {
         guard let port = CFMessagePortCreateLocal(
             nil, Self.portName, { _, _, data, info in
                 guard let data, let info else { return nil }
-                return MainActor.assumeIsolated {
+                let payload = data as Data
+                let received = MainActor.assumeIsolated {
                     let bridge = Unmanaged<ChromeWebsiteBridge>.fromOpaque(info).takeUnretainedValue()
-                    guard let event = ChromeWebsiteBridge.decode(data as Data) else { return nil }
+                    guard let event = ChromeWebsiteBridge.decode(payload) else { return false }
                     bridge.onEvent(event)
-                    return Unmanaged.passRetained(Data([1]) as CFData)
+                    return true
                 }
+                return received ? Unmanaged.passRetained(Data([1]) as CFData) : nil
             }, &context, nil
         ), let source = CFMessagePortCreateRunLoopSource(nil, port, 0) else { return false }
         self.port = port

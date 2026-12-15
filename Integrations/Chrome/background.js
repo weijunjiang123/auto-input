@@ -23,9 +23,17 @@ async function publishActiveTab() {
     }
 }
 
-chrome.tabs.onActivated.addListener(publishActiveTab);
+async function publishForWindow(windowId) {
+    try {
+        if ((await chrome.windows.get(windowId)).focused) await publishActiveTab();
+    } catch {
+        // A background window can close before Chrome answers.
+    }
+}
+
+chrome.tabs.onActivated.addListener(info => publishForWindow(info.windowId));
 chrome.tabs.onUpdated.addListener((_id, change, tab) => {
-    if (tab.active && change.url !== undefined) publishActiveTab();
+    if (tab.active && change.url !== undefined) publishForWindow(tab.windowId);
 });
 chrome.windows.onFocusChanged.addListener(windowId => {
     if (windowId === chrome.windows.WINDOW_ID_NONE) {
