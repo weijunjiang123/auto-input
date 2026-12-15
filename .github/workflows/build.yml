@@ -57,7 +57,31 @@ jobs:
             ]
           }
           EOF
-            AUTOINPUT_SCREENSHOT="$PWD/screenshots/issue-15-$appearance-$density.png" dist/AutoInput.app/Contents/MacOS/AutoInput
+            AUTOINPUT_SCREENSHOT="$PWD/screenshots/issue-15-$appearance-$density.png" dist/AutoInput.app/Contents/MacOS/AutoInput &
+            app_pid=$!
+            python3 - <<'PYTHON'
+          import json
+          import struct
+          import subprocess
+          import time
+
+          host = 'dist/AutoInput.app/Contents/Resources/chrome-host'
+          origin = 'chrome-extension://imlnflfnajpnobmidaojdnlpkbclhbio/'
+          for _ in range(20):
+              payload = json.dumps({'domain': 'github.com', 'sampledAt': time.time() * 1000}).encode()
+              frame = struct.pack('<I', len(payload)) + payload
+              result = subprocess.run([host, origin], input=frame, capture_output=True, timeout=2, check=True)
+              length, = struct.unpack('<I', result.stdout[:4])
+              if len(result.stdout) == length + 4 and json.loads(result.stdout[4:]) == {'ok': True}:
+                  break
+              time.sleep(0.1)
+          else:
+              raise SystemExit('AutoInput did not acknowledge the native message')
+          denied = subprocess.run([host, 'chrome-extension://unregistered/'], input=frame, capture_output=True)
+          assert denied.returncode != 0 and not denied.stdout
+          print('Native host round-trip and origin check passed.')
+          PYTHON
+            wait "$app_pid"
             test -s "screenshots/issue-15-$appearance-$density.png"
             done
           done

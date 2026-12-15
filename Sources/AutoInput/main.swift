@@ -19,7 +19,7 @@ if let screenshotPath = ProcessInfo.processInfo.environment["AUTOINPUT_SCREENSHO
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
         NSApp.sendAction(NSSelectorFromString("openSettings:"), to: delegate, from: nil)
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
         guard let window = NSApp.windows.first(where: { $0.title == "AutoInput" && $0.isVisible }),
               let view = window.contentView else { fatalError("Settings window did not open") }
         if screenshotPath.contains("compact") {
